@@ -627,7 +627,7 @@
     {
       "id": "mouse",
       "label": "鼠标",
-      "clip": "抱鼠标",
+      "clip": "按鼠标",
       "mood": 8,
       "energy": -4
     }

@@ -63,6 +63,7 @@ module.exports = async ({ app, win, getCore, behavior, screen, size, isDocked, m
     await waitIdle();
     // 喂食
     getCore().feed('fish'); result.checks.feed = (await waitClip(c => c === '吃小鱼干')).clip; await sleep(1300); await shot('5-eating');
+    await waitClip(c => c === '待机-呼吸', 15000); getCore().toy('mouse'); result.checks.toyMouse = (await waitClip(c => c === '按鼠标')).clip; await sleep(1500); await shot('5b-mouse-toy');
     await waitIdle();
     // 贴边偷看：窗口应该贴到屏幕底边，播完回到原位
     const before = win.getPosition(), wa = screen.getDisplayMatching(win.getBounds()).workArea;
