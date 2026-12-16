@@ -15,9 +15,9 @@ for name in ('install.sh', 'install.ps1'):
     open(os.path.join(site, name), 'w', encoding='utf8', newline='\n').write(open(os.path.join(here, name + '.tpl'), encoding='utf8').read().replace('__BASE__', BASE))
 open(os.path.join(site, 'index.html'), 'w', encoding='utf8', newline='\n').write(f'''<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>猫咪桌宠</title>
 <body style="font:16px/1.7 -apple-system,'PingFang SC','Microsoft YaHei',sans-serif;max-width:40em;margin:3em auto;padding:0 1.2em;color:#2b2f3a">
-<h1>猫咪桌宠 {v}</h1><p>需要先装 <a href="https://nodejs.org">Node.js</a>。</p>
-<p><b>Mac</b>：打开「终端」，粘贴：</p><pre style="background:#f3f1ec;padding:1em;border-radius:8px;overflow:auto">curl -fsSL {BASE}/install.sh | bash</pre>
-<p><b>Windows</b>：打开 PowerShell，粘贴：</p><pre style="background:#f3f1ec;padding:1em;border-radius:8px;overflow:auto">irm {BASE}/install.ps1 | iex</pre>
+<h1>猫咪桌宠 {v}</h1>
+<p><b>Mac</b>：打开「终端」，粘贴下面这行。电脑上没有 Node.js 也可以，它会自己准备一份。</p><pre style="background:#f3f1ec;padding:1em;border-radius:8px;overflow:auto">curl -fsSL {BASE}/install.sh | bash</pre>
+<p><b>Windows</b>：需要先装 <a href="https://nodejs.org">Node.js</a>，然后打开 PowerShell，粘贴：</p><pre style="background:#f3f1ec;padding:1em;border-radius:8px;overflow:auto">irm {BASE}/install.ps1 | iex</pre>
 <p>装好后桌面上会有一个「猫咪桌宠」图标。有新版本时它会自己问你要不要更新。</p></body></html>
 ''')
 print('site:', sorted(os.listdir(site)), '| version', v, '| url', BASE)

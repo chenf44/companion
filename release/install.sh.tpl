@@ -4,12 +4,33 @@ set -e
 BASE="${CAT_PET_BASE:-__BASE__}"
 DIR="$HOME/cat-pet"
 say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
-if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
-  say "还没有装 Node.js。"
-  echo "请先到 https://nodejs.org 下载安装 LTS 版，装完重新打开终端，再执行一次这行命令。"
-  exit 1
+NODE_DIST="${CAT_PET_NODE_DIST:-https://nodejs.org/dist/latest-v24.x}"
+for tool in curl unzip tar; do command -v "$tool" >/dev/null 2>&1 || { say "缺少 $tool，请先安装它。"; exit 1; }; done
+no_node() { ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; }
+# 电脑上没有 Node.js：用桌宠文件夹里自带的那份；还没有就从 nodejs.org 下载官方版放进去（不需要密码，不改动系统）
+if no_node && [ -x "$DIR/.node/bin/node" ]; then export PATH="$DIR/.node/bin:$PATH"; fi
+if no_node; then
+  say "电脑上没有 Node.js，下载一份放在桌宠自己的文件夹里（不需要密码，不影响别的程序）……"
+  case "$(uname -s)" in Darwin) OS=darwin ;; Linux) OS=linux ;; *) OS= ;; esac
+  case "$(uname -m)" in arm64|aarch64) ARCH=arm64 ;; x86_64|amd64) ARCH=x64 ;; *) ARCH= ;; esac
+  manual() { say "$1"; echo "请到 https://nodejs.org 下载安装 LTS 版，装完重新打开终端，再执行一次这行命令。"; exit 1; }
+  [ -n "$OS" ] && [ -n "$ARCH" ] || manual "这台电脑的系统类型没法自动准备 Node.js。"
+  SUMS="$(curl -fsSL "$NODE_DIST/SHASUMS256.txt")" || manual "连不上 nodejs.org，没法自动准备 Node.js。"
+  LINE="$(printf '%s\n' "$SUMS" | awk -v os="$OS" -v arch="$ARCH" '$2 ~ ("^node-v[0-9.]+-" os "-" arch "[.]tar[.]gz$") { print; exit }')"
+  WANT="${LINE%% *}"; FILE="${LINE##* }"
+  [ -n "$FILE" ] || manual "在 nodejs.org 上没找到适合这台电脑的 Node.js。"
+  NT="$(mktemp -d)"
+  curl -fSL --progress-bar "$NODE_DIST/$FILE" -o "$NT/node.tar.gz" || { rm -rf "$NT"; manual "Node.js 没下载下来。"; }
+  if command -v shasum >/dev/null 2>&1; then GOT="$(shasum -a 256 "$NT/node.tar.gz")"; else GOT="$(sha256sum "$NT/node.tar.gz")"; fi
+  GOT="${GOT%% *}"
+  if [ "$GOT" != "$WANT" ]; then rm -rf "$NT"; manual "下载到的 Node.js 和官方公布的校验值对不上，已停止。"; fi
+  rm -rf "$DIR/.node"; mkdir -p "$DIR/.node"
+  tar -xzf "$NT/node.tar.gz" -C "$DIR/.node" --strip-components=1
+  rm -rf "$NT"
+  export PATH="$DIR/.node/bin:$PATH"
+  no_node && manual "自动准备的 Node.js 用不了。"
+  echo "已准备好 Node.js $(node -v)。"
 fi
-for tool in curl unzip; do command -v "$tool" >/dev/null 2>&1 || { say "缺少 $tool，请先安装它。"; exit 1; }; done
 say "1/3 下载猫咪桌宠……"
 ZIP="$(curl -fsSL "$BASE/version.json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).zip))')"
 TMP="$(mktemp -d)"
@@ -29,12 +50,12 @@ if [ "$(uname)" = "Darwin" ]; then
   echo "桌面上多了一个「猫咪桌宠」，以后双击它就能打开。"
 else
   LAUNCH="$DIR/start.sh"
-  printf '#!/bin/bash\ncd "%s" && nohup ./node_modules/.bin/electron . >/dev/null 2>&1 &\n' "$DIR" > "$LAUNCH"
+  printf '#!/bin/bash\nnohup "%s/node_modules/electron/dist/electron" "%s" >/dev/null 2>&1 &\n' "$DIR" "$DIR" > "$LAUNCH"
   chmod +x "$LAUNCH"
   echo "以后运行 $LAUNCH 就能打开。"
 fi
 if [ -z "$CAT_PET_NO_START" ]; then
-  if [ "$(uname)" = "Darwin" ]; then open -n "$DIR/node_modules/electron/dist/Electron.app" --args "$DIR"; else nohup ./node_modules/.bin/electron . >/dev/null 2>&1 & fi
+  if [ "$(uname)" = "Darwin" ]; then open -n "$DIR/node_modules/electron/dist/Electron.app" --args "$DIR"; else nohup "$DIR/node_modules/electron/dist/electron" "$DIR" >/dev/null 2>&1 & fi
   say "装好了，猫已经出来了。"
 else
   say "装好了。"
