@@ -1,0 +1,676 @@
+{
+  "regions": {
+    "head": [
+      0.392,
+      0.141,
+      0.607,
+      0.443
+    ],
+    "chin": [
+      0.437,
+      0.443,
+      0.562,
+      0.56
+    ],
+    "belly": [
+      0.382,
+      0.56,
+      0.617,
+      0.833
+    ]
+  },
+  "click": {
+    "head": {
+      "single": [
+        "点击-抬头"
+      ],
+      "double": [
+        "点击-歪头"
+      ]
+    },
+    "body": [
+      "点击-开心",
+      "点击-挥爪",
+      "点击-害羞",
+      "点击-吓一跳"
+    ],
+    "spam": {
+      "count": 4,
+      "window": 3,
+      "clips": [
+        "点击-不耐烦",
+        "拍鼠标"
+      ],
+      "bubbles": [
+        "别点了。",
+        "烦。",
+        "……"
+      ],
+      "then": "屁股对人",
+      "thenAfter": 2
+    }
+  },
+  "stroke": {
+    "head": {
+      "clips": [
+        "摸头-享受"
+      ],
+      "mood": 5
+    },
+    "chin": {
+      "clips": [
+        "摸下巴"
+      ],
+      "mood": 5
+    },
+    "belly": {
+      "clips": [
+        "摸肚皮",
+        "抱鼠标"
+      ],
+      "mood": 6,
+      "unlock": 20,
+      "locked": {
+        "clips": [
+          "拒绝"
+        ],
+        "bubbles": [
+          "不给摸。",
+          "还不熟。"
+        ]
+      }
+    }
+  },
+  "gaze": {
+    "left": "注视-左",
+    "right": "注视-右",
+    "up": "注视-上",
+    "range": 520,
+    "cooldown": 8
+  },
+  "drag": {
+    "loop": "拖拽-拎起",
+    "release": "松开-落地",
+    "struggle": "拖拽-挣扎",
+    "struggleAfter": 4
+  },
+  "neglect": {
+    "after": 600,
+    "walk": {
+      "right": "走路-右",
+      "left": "走路-左",
+      "speed": 70
+    },
+    "then": [
+      "求关注"
+    ],
+    "bubbles": [
+      "理我。",
+      "喂。"
+    ]
+  },
+  "hungry": {
+    "clips": [
+      "求关注"
+    ],
+    "bubbles": [
+      "饿了。",
+      "该开饭了。"
+    ]
+  },
+  "sleep": {
+    "idleAfter": 300,
+    "bubbles": [
+      "无聊……"
+    ],
+    "turn": [
+      "睡觉-翻身",
+      "睡觉-做梦"
+    ],
+    "turnEvery": [
+      40,
+      90
+    ],
+    "offWork": {
+      "clip": "下班-走开",
+      "hours": [
+        22,
+        6
+      ],
+      "bubbles": [
+        "下班了。"
+      ]
+    },
+    "turnBubbles": {
+      "睡觉-做梦": [
+        "🐟",
+        "小鱼干……"
+      ]
+    }
+  },
+  "autonomous": {
+    "interval": [
+      20,
+      45
+    ],
+    "items": [
+      {
+        "name": "母鸡蹲",
+        "clips": [
+          "母鸡蹲"
+        ],
+        "weight": 3,
+        "lazy": true
+      },
+      {
+        "name": "舔毛洗脸",
+        "clips": [
+          "舔毛洗脸"
+        ],
+        "weight": 3
+      },
+      {
+        "name": "躺平摆烂",
+        "clips": [
+          "躺平摆烂"
+        ],
+        "weight": 2,
+        "lazy": true
+      },
+      {
+        "name": "晒太阳",
+        "clips": [
+          "晒太阳"
+        ],
+        "weight": 2,
+        "lazy": true,
+        "hours": [
+          9,
+          17
+        ]
+      },
+      {
+        "name": "伸懒腰",
+        "clips": [
+          "伸懒腰"
+        ],
+        "weight": 2
+      },
+      {
+        "name": "打哈欠",
+        "clips": [
+          "打哈欠"
+        ],
+        "weight": 2,
+        "lazy": true
+      },
+      {
+        "name": "东张西望",
+        "clips": [
+          "东张西望"
+        ],
+        "weight": 2
+      },
+      {
+        "name": "踩奶",
+        "clips": [
+          "踩奶"
+        ],
+        "weight": 2
+      },
+      {
+        "name": "转圈",
+        "clips": [
+          "转圈"
+        ],
+        "weight": 1
+      },
+      {
+        "name": "跳一下",
+        "clips": [
+          "跳一下"
+        ],
+        "weight": 1
+      },
+      {
+        "name": "听音乐",
+        "clips": [
+          "听音乐"
+        ],
+        "weight": 1
+      },
+      {
+        "name": "猫猫监督员",
+        "clips": [
+          "监督"
+        ],
+        "weight": 2,
+        "bubbles": [
+          "……",
+          "在看着你。"
+        ],
+        "dock": "bottomright"
+      },
+      {
+        "name": "屁股对人",
+        "clips": [
+          "屁股对人"
+        ],
+        "weight": 1
+      },
+      {
+        "name": "键盘霸占者",
+        "clips": [
+          "瘫倒"
+        ],
+        "weight": 1,
+        "lazy": true,
+        "dock": "bottom",
+        "bubbles": [
+          "不走。"
+        ]
+      },
+      {
+        "name": "偷吃小鱼干",
+        "clips": [
+          "东张西望",
+          "吃小鱼干"
+        ],
+        "weight": 1
+      },
+      {
+        "name": "甩尾巴",
+        "clips": [
+          "甩尾巴"
+        ],
+        "weight": 3
+      },
+      {
+        "name": "朝前伸懒腰",
+        "clips": [
+          "伸懒腰-朝前"
+        ],
+        "weight": 2
+      },
+      {
+        "name": "侧躺伸爪",
+        "clips": [
+          "侧躺伸爪"
+        ],
+        "weight": 2,
+        "lazy": true
+      },
+      {
+        "name": "蹲着等",
+        "clips": [
+          "等待-蹲着"
+        ],
+        "weight": 1,
+        "lazy": true
+      },
+      {
+        "name": "埋伏",
+        "clips": [
+          "埋伏"
+        ],
+        "weight": 1
+      },
+      {
+        "name": "路过看一眼",
+        "clips": [
+          "路过看一眼"
+        ],
+        "weight": 1
+      },
+      {
+        "name": "爬墙",
+        "clips": [
+          "爬墙"
+        ],
+        "weight": 1
+      },
+      {
+        "name": "得意",
+        "clips": [
+          "得意"
+        ],
+        "weight": 1
+      },
+      {
+        "name": "蹭腿",
+        "clips": [
+          "蹭腿"
+        ],
+        "weight": 1
+      },
+      {
+        "name": "扒边-左下",
+        "clips": [
+          "扒边-左下"
+        ],
+        "dock": "bottomleft",
+        "weight": 1
+      },
+      {
+        "name": "爬边-左",
+        "clips": [
+          "爬边-左"
+        ],
+        "dock": "left",
+        "weight": 1
+      },
+      {
+        "name": "偷偷贴贴",
+        "approach": {
+          "right": "跑步-右",
+          "left": "跑步-左",
+          "speed": 380
+        },
+        "clips": [
+          "母鸡蹲"
+        ],
+        "weight": 2
+      },
+      {
+        "name": "猫猫碰瓷",
+        "approach": {
+          "right": "走路-右",
+          "left": "走路-左",
+          "speed": 80
+        },
+        "clips": [
+          "躺平摆烂"
+        ],
+        "weight": 2
+      },
+      {
+        "name": "屏幕巡逻",
+        "patrol": {
+          "right": "走路-右",
+          "left": "走路-左",
+          "speed": 110
+        },
+        "weight": 1,
+        "bubbles": [
+          "巡逻。"
+        ]
+      },
+      {
+        "name": "偷看-下",
+        "clips": [
+          "偷看-下"
+        ],
+        "dock": "bottom",
+        "weight": 1
+      },
+      {
+        "name": "偷看-左",
+        "clips": [
+          "偷看-左"
+        ],
+        "dock": "left",
+        "weight": 1
+      },
+      {
+        "name": "偷看-右",
+        "clips": [
+          "偷看-右"
+        ],
+        "dock": "right",
+        "weight": 1
+      },
+      {
+        "name": "液体猫",
+        "clips": [
+          "倒挂-上"
+        ],
+        "dock": "top",
+        "weight": 1
+      },
+      {
+        "name": "午夜跑酷",
+        "parkour": {
+          "right": "跑步-右",
+          "left": "跑步-左",
+          "distance": 320,
+          "speed": 420,
+          "laps": 2
+        },
+        "weight": 3,
+        "hours": [
+          23,
+          2
+        ]
+      }
+    ]
+  },
+  "system": {
+    "startup": {
+      "clips": [
+        "伸懒腰"
+      ],
+      "bubbles": [
+        "又见面了。"
+      ],
+      "runIn": {
+        "clip": "跑步-左",
+        "from": 260,
+        "speed": 420
+      }
+    },
+    "longUse": {
+      "minutes": 60,
+      "clips": [
+        "点击-挥爪"
+      ],
+      "bubbles": [
+        "休息一下。"
+      ]
+    },
+    "lowBattery": {
+      "level": 0.2,
+      "clips": [
+        "瘫倒"
+      ],
+      "bubbles": [
+        "本喵没电了。"
+      ]
+    },
+    "pluggedIn": {
+      "clips": [
+        "想到了",
+        "点击-开心"
+      ],
+      "bubbles": [
+        "活过来了！"
+      ]
+    },
+    "highCpu": {
+      "load": 0.85,
+      "seconds": 30,
+      "cooldown": 600,
+      "clips": [
+        "好热"
+      ],
+      "bubbles": [
+        "好热啊！"
+      ]
+    },
+    "lateNight": {
+      "hours": [
+        0,
+        5
+      ],
+      "cooldown": 3600,
+      "clips": [
+        "打哈欠"
+      ],
+      "bubbles": [
+        "怎么还不睡？"
+      ]
+    },
+    "quit": {
+      "clips": [
+        "点击-挥爪"
+      ],
+      "bubbles": [
+        "明天见。"
+      ]
+    }
+  },
+  "agent": {
+    "port": 47600,
+    "states": {
+      "idle": {},
+      "thinking": {
+        "clips": [
+          "思考",
+          "点击-歪头"
+        ]
+      },
+      "waiting": {
+        "clips": [
+          "等待确认",
+          "等待-蹲着"
+        ],
+        "bubbles": [
+          "要你点一下。"
+        ]
+      },
+      "working": {
+        "clips": [
+          "踩奶",
+          "打字"
+        ],
+        "bubbles": [
+          "本喵也在干活。"
+        ]
+      },
+      "review": {
+        "clips": [
+          "审阅"
+        ]
+      },
+      "success": {
+        "clips": [
+          "成功",
+          "吃小鱼干"
+        ],
+        "once": true,
+        "bubbles": [
+          "搞定！"
+        ]
+      },
+      "failed": {
+        "clips": [
+          "失败"
+        ],
+        "once": true,
+        "bubbles": [
+          "不关本喵的事。"
+        ]
+      }
+    }
+  },
+  "food": [
+    {
+      "id": "fish",
+      "label": "小鱼干",
+      "clip": "吃小鱼干",
+      "satiety": 15
+    },
+    {
+      "id": "stick",
+      "label": "猫条",
+      "clip": "吃猫条",
+      "satiety": 20
+    },
+    {
+      "id": "can",
+      "label": "罐头",
+      "clip": "吃猫粮",
+      "satiety": 30
+    },
+    {
+      "id": "water",
+      "label": "水",
+      "clip": "喝水",
+      "satiety": 5
+    }
+  ],
+  "overfeed": {
+    "count": 3,
+    "window": 120,
+    "clips": [
+      "拒绝"
+    ],
+    "bubbles": [
+      "不吃了。",
+      "撑。"
+    ]
+  },
+  "toys": [
+    {
+      "id": "wand",
+      "label": "逗猫棒",
+      "clip": "玩逗猫棒",
+      "mood": 12,
+      "energy": -10
+    },
+    {
+      "id": "ball",
+      "label": "毛线球",
+      "clip": "玩球",
+      "mood": 10,
+      "energy": -8
+    },
+    {
+      "id": "mouse",
+      "label": "鼠标",
+      "clip": "抱鼠标",
+      "mood": 8,
+      "energy": -4
+    }
+  ],
+  "stats": {
+    "satiety": {
+      "start": 70,
+      "decayPerHour": 4
+    },
+    "mood": {
+      "start": 70,
+      "decayPerHour": 2
+    },
+    "energy": {
+      "start": 80,
+      "decayPerHour": 3,
+      "sleepPerHour": 30
+    },
+    "intimacy": {
+      "start": 0,
+      "perInteraction": 1
+    }
+  },
+  "actions": [
+    "伸懒腰",
+    "打哈欠",
+    "转圈",
+    "踩奶",
+    "舔毛洗脸",
+    "躺平摆烂",
+    "晒太阳",
+    "母鸡蹲",
+    "屁股对人",
+    "听音乐",
+    "跳一下",
+    "思考",
+    "蹭腿",
+    "伸懒腰-朝前",
+    "埋伏",
+    "得意"
+  ],
+  "bubbleSwat": {
+    "chance": 0.08,
+    "clip": "点击-不耐烦"
+  }
+}

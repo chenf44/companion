@@ -1,0 +1,90 @@
+'use strict';
+// 真窗口自检：由 main.js 在 PET_SMOKE=1 时调用。模拟鼠标和接口请求，逐项核对实际播放的动画和窗口位置。
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+
+module.exports = async ({ app, win, getCore, behavior, screen, size, isDocked, menuLabels }) => {
+  const out = path.join(__dirname, '..', 'smoke-output'); fs.mkdirSync(out, { recursive: true });
+  const result = { ok: false, checks: {}, shots: [] };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const probe = () => win.webContents.executeJavaScript('window.__probe ? window.__probe() : null');
+  const waitClip = async (pred, ms = 12000) => {
+    const t = Date.now(); let p;
+    while (Date.now() - t < ms) { p = await probe(); if (p && p.clip && pred(p.clip)) return p; await sleep(60); }
+    throw new Error(`等不到预期的动画，最后看到的是 ${JSON.stringify(p)}`);
+  };
+  const waitIdle = () => waitClip(c => c === '待机-呼吸', 25000);
+  const ev = e => win.webContents.sendInputEvent(e);
+  const at = (fx, fy) => { const { w, h } = size(); return { x: Math.round(fx * w), y: Math.round(fy * h) }; };
+  const click = async (fx, fy, n = 1, gap = 70) => {
+    const p = at(fx, fy); ev({ type: 'mouseMove', ...p });
+    for (let i = 0; i < n; i += 1) { ev({ type: 'mouseDown', ...p, button: 'left', clickCount: 1 }); ev({ type: 'mouseUp', ...p, button: 'left', clickCount: 1 }); await sleep(gap); }
+  };
+  const get = url => new Promise((res, rej) => http.get(url, r => { let b = ''; r.on('data', d => { b += d; }); r.on('end', () => res({ code: r.statusCode, body: b })); }).on('error', rej));
+  const shot = async name => { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(out, `${name}.png`), img.toPNG()); result.shots.push(name); };
+  const HEAD = [0.5, 0.3], BODY = [0.5, 0.7], port = behavior.agent.port;
+  try {
+    // 自检时关掉会自己冒出来的行为（自主活动、深夜打哈欠、空闲睡觉等），否则会和要核对的反应抢着播
+    const quiet = () => { const k = getCore(); k.nextAuto = Infinity; k.b.autonomous.interval = [1e6, 1e6]; k.b.sleep = null; k.b.neglect = null; k.b.gaze = null;
+      for (const key of ['lateNight', 'highCpu', 'longUse', 'lowBattery', 'pluggedIn']) k.b.system[key] = null; };
+    quiet();
+    let p = await waitClip(c => c === '伸懒腰');
+    result.checks.startup = { clip: p.clip, bubble: p.bubble, video: p.video };
+    await sleep(600); p = await probe();
+    result.checks.transparency = { cornerAlpha: p.corner, bodyAlpha: p.body };
+    await shot('1-startup');
+    await waitIdle();
+    await click(...HEAD); result.checks.headSingle = (await waitClip(c => c === '点击-抬头')).clip;
+    await waitIdle();
+    await click(...HEAD, 2, 90); result.checks.headDouble = (await waitClip(c => c === '点击-歪头')).clip;
+    await waitIdle();
+    await click(0.03, 0.05); await sleep(700); result.checks.clickOnEmptySpace = (await probe()).clip;
+    await click(...BODY, 4, 120); p = await waitClip(c => c === '点击-不耐烦' || c === '拍鼠标');
+    result.checks.spamClick = { clip: p.clip, bubble: p.bubble }; await shot('2-annoyed');
+    await waitIdle();
+    // 抚摸：在头上来回蹭 1.2 秒
+    for (let i = 0; i < 24; i += 1) { ev({ type: 'mouseMove', ...at(0.5 + 0.06 * Math.sin(i), 0.3) }); await sleep(50); }
+    result.checks.strokeHead = (await waitClip(c => c === '摸头-享受')).clip;
+    await waitIdle();
+    // 拖动
+    const h = at(...HEAD); ev({ type: 'mouseMove', ...h }); ev({ type: 'mouseDown', ...h, button: 'left', clickCount: 1 }); ev({ type: 'mouseMove', x: h.x + 25, y: h.y + 10 });
+    result.checks.dragLoop = (await waitClip(c => c === '拖拽-拎起')).clip; await sleep(500); await shot('3-dragged');
+    ev({ type: 'mouseUp', x: h.x + 25, y: h.y + 10, button: 'left', clickCount: 1 });
+    result.checks.dragRelease = (await waitClip(c => c === '松开-落地')).clip;
+    await waitIdle();
+    // 编程助手接口
+    const a = await get(`http://127.0.0.1:${port}/state/working`);
+    p = await waitClip(c => c === '踩奶' || c === '打字');
+    const bad = await get(`http://127.0.0.1:${port}/state/nope`);
+    result.checks.agent = { working: a.code, clip: p.clip, bubble: p.bubble, unknownState: bad.code };
+    await get(`http://127.0.0.1:${port}/state/idle`); await waitIdle();
+    await get(`http://127.0.0.1:${port}/state/failed`); result.checks.agentFailed = (await waitClip(c => c === '失败')).clip; await sleep(2500); await shot('4-failed');
+    await waitIdle();
+    // 喂食
+    getCore().feed('fish'); result.checks.feed = (await waitClip(c => c === '吃小鱼干')).clip; await sleep(1300); await shot('5-eating');
+    await waitIdle();
+    // 贴边偷看：窗口应该贴到屏幕底边，播完回到原位
+    const before = win.getPosition(), wa = screen.getDisplayMatching(win.getBounds()).workArea;
+    win.setPosition(before[0], before[1] - 200); const home = win.getPosition();
+    getCore().run([{ clip: '偷看-下', dock: 'bottom' }], 10);
+    await waitClip(c => c === '偷看-下'); await sleep(1800);
+    const b = win.getBounds(); await shot('6-peek');
+    result.checks.dock = { bottomEdge: b.y + b.height, screenBottom: wa.y + wa.height, docked: isDocked() };
+    await waitIdle(); result.checks.undock = { back: win.getPosition().join(',') === home.join(','), docked: isDocked() };
+    // 走路：窗口应该向右移动
+    const x0 = win.getPosition()[0];
+    getCore().run([{ clip: '走路-左', travel: { dx: -160, speed: 400 } }], 10);
+    await waitClip(c => c === '走路-左'); await waitIdle();
+    result.checks.walk = { movedBy: win.getPosition()[0] - x0, expected: Math.round(-160 * 0.75) };
+    // 睡觉
+    getCore().goSleep(false); await waitClip(c => c === '睡觉-循环', 15000); await sleep(1500); await shot('7-sleeping');
+    await click(...BODY); result.checks.wakeByClick = (await waitClip(c => c === '睡觉-起来')).clip;
+    result.checks.menu = menuLabels().filter(Boolean);
+    const c = result.checks;
+    result.ok = c.menu.some(l => l.startsWith('检查更新')) && c.transparency.cornerAlpha === 0 && c.transparency.bodyAlpha > 200 && c.clickOnEmptySpace === '待机-呼吸' && c.agent.unknownState === 404
+      && c.dock.bottomEdge === c.dock.screenBottom && c.undock.back && !c.undock.docked && Math.abs(c.walk.movedBy - c.walk.expected) <= 4;
+  } catch (e) { result.error = String(e && e.stack ? e.stack : e); }
+  fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(result, null, 2));
+  app.exit(result.ok ? 0 : 1);
+};

@@ -1,0 +1,20 @@
+html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; user-select: none; -webkit-user-select: none; }
+#stage { position: relative; width: 100vw; height: 100vh; }
+video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; opacity: 0; pointer-events: none; }
+video.front { opacity: 1; }
+
+/* 对话气泡：贴在猫头顶上方 */
+#bubble {
+  position: absolute; left: 50%; top: 2%; transform: translateX(-50%) scale(1); transform-origin: 50% 100%;
+  max-width: 60%; padding: 0.35em 0.8em; border-radius: 1em; white-space: nowrap;
+  background: #fffdf8; color: #3b3f4c; border: 2px solid #3b3f4c;
+  font: 600 clamp(11px, 4.4vh, 17px)/1.3 "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  pointer-events: none; opacity: 0; transition: opacity 0.18s ease, transform 0.18s ease;
+}
+#bubble::after {
+  content: ""; position: absolute; left: 50%; bottom: -8px; width: 10px; height: 10px; margin-left: -6px;
+  background: #fffdf8; border-right: 2px solid #3b3f4c; border-bottom: 2px solid #3b3f4c; transform: rotate(45deg);
+}
+#bubble.show { opacity: 1; }
+#bubble.pop { opacity: 0; transform: translateX(-50%) scale(1.25) rotate(8deg); }
+@media (prefers-reduced-motion: reduce) { #bubble { transition: none; } }
