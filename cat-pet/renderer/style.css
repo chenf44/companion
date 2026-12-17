@@ -21,4 +21,17 @@ video.front { opacity: 1; }
 }
 #bubble.show { opacity: 1; }
 #bubble.pop { opacity: 0; transform: translateX(-50%) scale(1.25) rotate(8deg); }
+/* 带表情图的气泡：一张小卡片，放在猫的旁边（左或右），图在上、字在下，字可以换行 */
+#bubble.card {
+  top: 14%; max-width: none; width: 25%; padding: 0.5em 0.6em 0.55em; border-radius: 0.9em; white-space: normal; text-align: center;
+  font-size: clamp(10px, 3.9vh, 15px); line-height: 1.35; display: flex; flex-direction: column; align-items: center; gap: 0.25em;
+}
+#bubble.card.right { left: auto; right: 4%; transform: none; transform-origin: 0% 60%; }
+#bubble.card.left { left: 4%; transform: none; transform-origin: 100% 60%; }
+#bubble.card::after { bottom: auto; top: 46%; margin: 0; }
+#bubble.card.right::after { left: -8px; border: 0; border-left: 2px solid #3b3f4c; border-bottom: 2px solid #3b3f4c; }
+#bubble.card.left::after { left: auto; right: -8px; border: 0; border-right: 2px solid #3b3f4c; border-top: 2px solid #3b3f4c; }
+#bubble.card.pop { transform: scale(1.15) rotate(6deg); }
+#bubble-img { display: block; width: 78%; aspect-ratio: 1; object-fit: contain; }
+#bubble-text { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { #bubble { transition: none; } }

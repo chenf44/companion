@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 
-module.exports = async ({ app, win, getCore, behavior, screen, size, isDocked, menuLabels, throwPet, flying, flightLimits, openNames, nameWindow, names }) => {
+module.exports = async ({ app, win, getCore, behavior, screen, size, isDocked, menuLabels, throwPet, flying, flightLimits, openNames, nameWindow, names, mutter, setLLM, openLLM, llmWindow }) => {
   const out = path.join(__dirname, '..', 'smoke-output'); fs.mkdirSync(out, { recursive: true });
   const result = { ok: false, checks: {}, shots: [] };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -101,11 +101,40 @@ module.exports = async ({ app, win, getCore, behavior, screen, size, isDocked, m
     nw.webContents.executeJavaScript('document.getElementById("pet").value = "阿嘎{}"; document.getElementById("owner").value = "  老板  "; document.getElementById("f").requestSubmit(); 1').catch(() => {});
     await sleep(900);
     result.checks.names = { placeholder: shown, saved: names(), windowClosed: !nameWindow(), bubble: (await probe()).bubble, line: getCore().line(['{owner}，我是{name}。']) };
+    // 碎碎念：没接大模型时说内置台词，气泡里带一张表情图
+    await waitIdle(); mutter(true); await sleep(1200);
+    let m = await probe();
+    result.checks.mutterOffline = { bubble: m.bubble, sticker: m.sticker, stickerLoaded: m.stickerLoaded, card: m.card, clip: m.clip }; await shot('9-mutter');
+    // 接上大模型（这里是本机假装的一个接口）：应当说出模型给的那句话和表情；请求里带着 key、模型名和它的名字
+    const seen = []; let failing = false; const MODEL_LINE = '这句是模型现想的。';
+    const srv = http.createServer((req, res) => { let b = ''; req.on('data', d => { b += d; }); req.on('end', () => {
+      seen.push({ url: req.url, auth: req.headers.authorization, body: b });
+      if (failing) { res.writeHead(500); return res.end('boom'); }
+      res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ text: MODEL_LINE, sticker: '得意' }) } }] }));
+    }); });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    setLLM({ baseUrl: `http://127.0.0.1:${srv.address().port}/v1`, model: 'mock-model', key: 'sk-test-not-a-real-key' });
+    const waitBubble = async (pred, ms = 8000) => { const t0 = Date.now(); for (;;) { const q = await probe(); if (pred(q.bubble)) return q; if (Date.now() - t0 > ms) return q; await sleep(150); } };
+    await waitIdle(); mutter(true); m = await waitBubble(b => b === MODEL_LINE);
+    const body = seen[0] ? JSON.parse(seen[0].body) : {};
+    result.checks.mutterLLM = { bubble: m.bubble, sticker: m.sticker, stickerLoaded: m.stickerLoaded, path: seen[0] && seen[0].url, authOk: !!seen[0] && seen[0].auth === 'Bearer sk-test-not-a-real-key',
+      model: body.model, promptHasName: JSON.stringify(body.messages || '').includes('阿嘎'), promptHasPersona: JSON.stringify(body.messages || '').includes('折耳猫') };
+    await sleep(600); await shot('9b-mutter-llm');
+    // 接口出错：退回内置台词，不能哑掉
+    failing = true; await waitIdle(); mutter(true); m = await waitBubble(b => b && b !== MODEL_LINE);
+    result.checks.mutterFallback = { bubble: m.bubble, requests: seen.length };
+    // 设置窗口：能知道“存过 key”，但读不回 key 本身
+    openLLM(); await sleep(1500);
+    const got = await llmWindow().webContents.executeJavaScript('window.llm.get()');
+    result.checks.llmWindow = { fields: Object.keys(got), hasKey: got.hasKey, leaks: JSON.stringify(got).includes('sk-test') };
+    llmWindow().close(); srv.close();
     result.checks.menu = menuLabels().filter(Boolean);
     result.checks.status = JSON.parse((await get(`http://127.0.0.1:${port}/status`)).body);
     const c = result.checks;
     result.ok = c.menu.some(l => l.startsWith('检查更新')) && c.transparency.cornerAlpha === 0 && c.transparency.bodyAlpha > 200 && c.clickOnEmptySpace === '待机-呼吸' && c.agent.unknownState === 404
-      && !c.thrown.stillFlying && c.thrown.landedOnFloor && c.thrown.insideX && c.thrown.impacts >= 1 && c.thrown.lands >= 1 && c.thrown.tiltAfter === '' && c.thrown.clicksHeard >= 1 && c.menu.includes('声音') && c.menu.includes('我忙的时候别打扰') && typeof c.status.focused === 'boolean' && c.names.saved.petName === '阿嘎' && c.names.saved.ownerName === '老板' && c.names.windowClosed && c.names.line === '老板，我是阿嘎。'
+      && !c.thrown.stillFlying && c.thrown.landedOnFloor && c.thrown.insideX && c.thrown.impacts >= 1 && c.thrown.lands >= 1 && c.thrown.tiltAfter === '' && c.thrown.clicksHeard >= 1 && c.menu.includes('碎碎念') && c.mutterOffline.stickerLoaded && !!c.mutterOffline.sticker && c.mutterLLM.bubble === '这句是模型现想的。' && c.mutterLLM.sticker === '得意' && c.mutterLLM.authOk && c.mutterLLM.model === 'mock-model' && c.mutterLLM.promptHasName && c.mutterLLM.promptHasPersona
+      && !!c.mutterFallback.bubble && c.mutterFallback.bubble !== '这句是模型现想的。' && c.mutterFallback.requests >= 2 && c.llmWindow.hasKey && !c.llmWindow.leaks && !c.llmWindow.fields.includes('key')
+      && c.menu.includes('声音') && c.menu.includes('我忙的时候别打扰') && typeof c.status.focused === 'boolean' && c.names.saved.petName === '阿嘎' && c.names.saved.ownerName === '老板' && c.names.windowClosed && c.names.line === '老板，我是阿嘎。'
       && c.dock.bottomEdge === c.dock.screenBottom && c.undock.back && !c.undock.docked && Math.abs(c.walk.movedBy - c.walk.expected) <= 4;
   } catch (e) { result.error = String(e && e.stack ? e.stack : e); }
   fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(result, null, 2));

@@ -1,13 +1,13 @@
 {
   "name": "cat-desktop-pet",
   "productName": "猫咪桌宠",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "会按部位回应、会自己活动、能显示编程助手状态的桌面宠物",
   "main": "main.js",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/core.test.js test/physics.test.js",
+    "test": "node --test test/core.test.js test/physics.test.js test/llm.test.js",
     "smoke": "node test/run-smoke.js"
   },
   "devDependencies": {

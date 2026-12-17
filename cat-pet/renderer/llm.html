@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+<title>大模型设置</title>
+<link rel="stylesheet" href="names.css">
+<link rel="stylesheet" href="llm.css">
+</head>
+<body>
+<form id="f">
+  <p class="lead">接上以后，它的碎碎念由大模型按下面的人设现想，每次都不一样。不填也能用，说的是内置台词。支持所有 OpenAI 兼容的接口。</p>
+  <label for="base">接口地址</label>
+  <input id="base" autocomplete="off" spellcheck="false" placeholder="例如 https://api.deepseek.com/v1">
+  <label for="model">模型名</label>
+  <input id="model" autocomplete="off" spellcheck="false" placeholder="例如 deepseek-chat">
+  <label for="key">Key</label>
+  <input id="key" type="password" autocomplete="off" spellcheck="false">
+  <p id="keynote"></p>
+  <label for="persona">人设（它是谁、怎么说话）</label>
+  <textarea id="persona" rows="5" maxlength="1200"></textarea>
+  <p id="status" role="status" aria-live="polite"></p>
+  <div class="row"><button type="button" id="forget">清除 key</button><span class="grow"></span><button type="button" id="test">试一句</button><button type="button" id="cancel">取消</button><button type="submit" id="ok">保存</button></div>
+</form>
+<script src="llm.js"></script>
+</body>
+</html>

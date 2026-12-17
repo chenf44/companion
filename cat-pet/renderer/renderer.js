@@ -4,7 +4,7 @@
   const pet = window.pet;
   const cfg = await pet.init();
   const videos = [document.getElementById('va'), document.getElementById('vb')];
-  const bubble = document.getElementById('bubble'), bubbleText = document.getElementById('bubble-text');
+  const bubble = document.getElementById('bubble'), bubbleText = document.getElementById('bubble-text'), bubbleImg = document.getElementById('bubble-img');
   let front = 0, seq = 0, current = null;
   const urls = new Map();
 
@@ -91,14 +91,25 @@
 
   // ---------------------------------------------------------------- 气泡
   let bubbleTimer = null;
-  pet.on('bubble', ({ text, pop }) => {
-    clearTimeout(bubbleTimer);
+  const stickerUrls = new Map(); let bubbleSeq = 0, shownSticker = '';
+  async function stickerUrl(name) {
+    if (!stickerUrls.has(name)) { const buf = await pet.sticker(name); stickerUrls.set(name, buf ? URL.createObjectURL(new Blob([buf], { type: 'image/png' })) : null); }
+    return stickerUrls.get(name);
+  }
+  pet.on('bubble', async ({ text, pop, sticker, side, hold }) => {
+    const my = ++bubbleSeq; clearTimeout(bubbleTimer);
+    const url = sticker ? await stickerUrl(sticker) : null;
+    if (my !== bubbleSeq) return;
+    // 有表情图：变成猫旁边的一张小卡片；没有：还是头顶那个一行字的气泡
+    bubble.classList.toggle('card', !!url); bubble.classList.toggle('left', !!url && side === 'left'); bubble.classList.toggle('right', !!url && side !== 'left');
+    bubbleImg.hidden = !url; if (url) bubbleImg.src = url; else bubbleImg.removeAttribute('src');
+    shownSticker = url ? sticker : '';
     bubbleText.textContent = text; bubble.hidden = false; bubble.classList.remove('pop');
     requestAnimationFrame(() => bubble.classList.add('show'));
     bubbleTimer = setTimeout(() => {
       bubble.classList.remove('show'); if (pop) bubble.classList.add('pop');
       bubbleTimer = setTimeout(() => { bubble.hidden = true; }, 220);
-    }, pop ? 1500 : 3200);
+    }, pop ? 1500 : (hold || 3200));
   });
 
   // ---------------------------------------------------------------- 鼠标在不在猫身上：读当前画面那个位置的透明度
@@ -162,6 +173,6 @@
 
   // 自检用：当前在播什么、画面四角和猫身上的透明度
   window.__probe = () => ({ clip: current && current.clip, loop: current && current.loop, corner: alphaAt(3, 3), body: alphaAt(window.innerWidth / 2, window.innerHeight * 0.6),
-    bubble: bubble.hidden ? '' : bubbleText.textContent, fx: { ...fxCount }, tilt: tiltEl.style.transform, audio: actx ? actx.state : 'none', video: [videos[front].videoWidth, videos[front].videoHeight] });
+    bubble: bubble.hidden ? '' : bubbleText.textContent, sticker: bubble.hidden ? '' : shownSticker, stickerLoaded: !bubbleImg.hidden && bubbleImg.naturalWidth > 0, card: bubble.className, fx: { ...fxCount }, tilt: tiltEl.style.transform, audio: actx ? actx.state : 'none', video: [videos[front].videoWidth, videos[front].videoHeight] });
   pet.ready();
 })();

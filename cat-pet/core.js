@@ -62,7 +62,8 @@ class PetCore {
     const t = this.now();
     this.lastTouch = t; this.lastTick = t; this.nextAuto = t + 20000; this.activeSince = t;
     this.cool = {}; this.wasOnBattery = null; this.cpuHighSince = null; this.ctx = {};
-    this.polite = true; this.focused = false; this.busySince = null;      // 看场合：你连着在用电脑时它安静，你停下来它才活跃
+    this.polite = true; this.focused = false; this.busySince = null;
+    this.chatty = true; this.said = []; this.nextMutter = t + (this.b.mutter?.first ?? 75) * 1000;      // 碎碎念：隔几分钟自己冒一句      // 看场合：你连着在用电脑时它安静，你停下来它才活跃
   }
 
   // ---------------------------------------------------------------- 基础：播放队列
@@ -146,6 +147,33 @@ class PetCore {
     this.focused = this.busySince !== null && !near && t - this.busySince >= (f.after ?? 20) * 1000;
     if (this.focused && !was) this.nextAuto = Math.max(this.nextAuto, t + this._autoGap());     // 刚进入忙的状态：把原本马上要做的事推后
   }
+  // ---------------------------------------------------------------- 碎碎念
+  // 说一句话，可以配一张表情图；表情有对应的动作就顺便演出来。text 来自内置台词或大模型，这里统一收拾干净。
+  speak({ text, sticker } = {}, pri = PRI.auto) {
+    text = String(text || '').replace(/[\r\n\t]+/g, ' ').replace(/^["“”'「『\s]+|["“”'」』\s]+$/g, '').slice(0, 44);
+    if (!text) return false;
+    const st = this.b.stickers?.[sticker], name = st ? sticker : null;
+    this.said.push(text); if (this.said.length > 14) this.said.shift();
+    if (this.mode !== 'idle' && pri < this.pri) return false;
+    this.emit('bubble', { text, sticker: name, hold: 6500 });
+    if (st?.clip) this.run([st.clip], pri);
+    return true;
+  }
+  // 内置台词：按现在几点、星期几挑一句最近没说过的
+  mutterOffline(ctx = this.ctx, pri = PRI.auto) {
+    const v = this.vars || {}, h = ctx.hour ?? this.hour(), d = ctx.day;
+    let pool = (this.b.mutter?.lines || []).filter(l => l && l.text && inHours(h, l.hours) && (!Array.isArray(l.days) || d === undefined || l.days.includes(d))
+      && (v.owner || !l.text.includes('{owner}')) && (v.name || !l.text.includes('{name}')));
+    const timed = pool.filter(l => l.hours || l.days);
+    if (timed.length && this.random() < 0.55) pool = timed;                    // 一半多的时候说和当下时间有关的
+    const fill = l => l.text.replace(/\{owner\}/g, v.owner || '').replace(/\{name\}/g, v.name || '');
+    const fresh = pool.filter(l => !this.said.includes(fill(l)));
+    const use = fresh.length ? fresh : pool;
+    if (!use.length) return false;
+    const l = this.pick(use);
+    return this.speak({ text: fill(l), sticker: l.sticker }, pri);
+  }
+  _mutterGap() { const [lo, hi] = this.b.mutter?.interval || [240, 480]; return (lo + this.random() * (hi - lo)) * 1000; }
   start() {
     const s = this.b.system?.startup;
     const enter = s?.runIn?.clip ? [{ clip: s.runIn.clip, travel: { enter: s.runIn.from ?? 260, speed: s.runIn.speed ?? 420 } }] : [];
@@ -308,6 +336,8 @@ class PetCore {
       const dir = Math.abs(cur.dx) >= Math.abs(cur.dy) ? (cur.dx < 0 ? 'left' : 'right') : (cur.dy < 0 ? 'up' : null);
       if (dir && g[dir]) { mark('gaze'); if (this.run([g[dir]], PRI.gaze)) return; }
     }
+    // 碎碎念：你在忙、它在睡、你人不在的时候都不说
+    if (this.b.mutter && this.chatty && t >= this.nextMutter && !this.focused && idleSec < 120) { this.nextMutter = t + this._mutterGap(); this.emit('mutter', {}); return; }
     // 自主活动
     if (t >= this.nextAuto) this.autonomous(ctx);
   }

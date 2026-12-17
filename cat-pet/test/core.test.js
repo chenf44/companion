@@ -16,6 +16,7 @@ function make(opts = {}) {
     pack: normalizePack('cat', rawPack, has), behavior: normalizeBehavior(rawBeh, has), saved: opts.saved,
     emit: (type, p) => log.push({ type, ...p }), random: opts.random || (() => 0), now: () => t, vars: opts.vars, hour: () => opts.hour ?? 10,
   });
+  core.chatty = !!opts.chatty;      // 碎碎念默认关掉，免得在别的测试里插进来；专门测它的地方再打开
   const api = {
     core, log, advance: ms => { t += ms; },
     last: type => [...log].reverse().find(e => e.type === type),
@@ -353,4 +354,40 @@ test('看场合：关掉这个开关就和以前一样', () => {
   const p = make({ random: () => 0.5 }); p.core.start(); p.finish(); p.core.polite = false;
   work(p, 60); assert.ok(!p.core.focused);
   assert.ok(p.log.filter(e => e.type === 'play' && e.clip !== '待机-呼吸').length >= 2);
+});
+
+// ---------------------------------------------------------------- 碎碎念
+test('碎碎念：闲着的时候到点会想说话；你在忙、它在睡的时候不说', () => {
+  const a = make({ chatty: true }); a.core.start(); a.finish();
+  for (let i = 1; i <= 80; i += 1) { a.advance(1000); a.core.tick({ hour: 15, idleSec: 10 }); a.finish(); }
+  assert.strictEqual(a.log.filter(e => e.type === 'mutter').length, 1, '开机一分多钟后说第一句');
+  const b = make({ chatty: true }); b.core.start(); b.finish();
+  for (let i = 1; i <= 600; i += 1) { b.advance(1000); b.core.tick({ hour: 15, idleSec: 0 }); b.finish(); }
+  assert.strictEqual(b.log.filter(e => e.type === 'mutter').length <= 1, true, '你一直在忙：最多只有变忙之前那一句');
+  const c = make({ chatty: true }); c.core.start(); c.finish(); c.core.goSleep(false); c.finish();
+  for (let i = 1; i <= 600; i += 1) { c.advance(1000); c.core.tick({ hour: 15, idleSec: 10 }); }
+  assert.strictEqual(c.log.filter(e => e.type === 'mutter').length, 0, '睡着了不说');
+});
+test('碎碎念：内置台词会看时间和星期，带表情和对应的动作，短时间内不重复', () => {
+  const p = make({ vars: { owner: '老板' } }); p.core.start(); p.finish();
+  const seen = [];
+  for (let i = 0; i < 12; i += 1) {
+    p.core.random = () => (i * 0.083 + 0.01) % 1;
+    assert.ok(p.core.mutterOffline({ hour: 23, day: 1 }));
+    const bub = p.last('bubble'); seen.push(bub.text);
+    assert.ok(rawBeh.stickers[bub.sticker], `表情应当在清单里：${bub.sticker}`);
+    assert.strictEqual(p.last('play').clip, rawBeh.stickers[bub.sticker].clip);
+    assert.ok(!/[{}]/.test(bub.text));
+    p.finish();
+  }
+  assert.strictEqual(new Set(seen).size, seen.length, `12 句里不应当有重复：${seen}`);
+  const ok = rawBeh.mutter.lines.filter(l => (!l.hours || (l.hours[0] <= l.hours[1] ? 23 >= l.hours[0] && 23 < l.hours[1] : 23 >= l.hours[0] || 23 < l.hours[1])) && (!l.days || l.days.includes(1))).map(l => l.text.replace('{owner}', '老板'));
+  assert.ok(seen.every(t => ok.includes(t)), '说的都应当是周一深夜能说的');
+});
+test('碎碎念：没填称呼时不说带称呼的；不认识的表情就不配图', () => {
+  const p = make(); p.core.start(); p.finish();
+  for (let i = 0; i < 30; i += 1) { p.core.random = () => i / 30; p.core.mutterOffline({ hour: 8, day: 2 }); assert.ok(!/[{}]/.test(p.last('bubble').text)); p.finish(); }
+  assert.ok(p.core.speak({ text: '  “随便说一句”\n', sticker: '没有这个表情' }));
+  assert.deepStrictEqual([p.last('bubble').text, p.last('bubble').sticker], ['随便说一句', null]);
+  assert.strictEqual(p.core.speak({ text: '   ' }), false);
 });

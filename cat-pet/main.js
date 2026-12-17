@@ -1,7 +1,7 @@
 'use strict';
 // 窗口这一层：透明置顶窗口、拖动、走路时移动窗口、贴屏幕边、右键菜单、托盘、读系统状态、编程助手接口、存档。
 // “现在该做什么”全部由 core.js 决定，这里只负责照做。
-const { app, BrowserWindow, Menu, Tray, ipcMain, screen, powerMonitor, nativeImage, dialog, net } = require('electron');
+const { app, BrowserWindow, Menu, Tray, ipcMain, screen, powerMonitor, nativeImage, dialog, net, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -9,6 +9,7 @@ const http = require('node:http');
 const { PetCore, normalizePack, normalizeBehavior } = require('./core');
 const updater = require('./updater');
 const physics = require('./physics');
+const llm = require('./llm');
 const pkg = require('./package.json');
 
 const SMOKE = process.env.PET_SMOKE === '1';
@@ -19,7 +20,7 @@ const stateFile = () => path.join(app.getPath('userData'), 'state.json');
 const petDirs = () => [path.join(__dirname, 'pets'), path.join(app.getPath('userData'), 'pets')];
 
 let win, tray, core, pack, behavior, packDir, state, server;
-let justUpdated = false, homeX = null, travel = null, dragTimer = null, flight = null, nameWin = null, dockedFrom = null, battery = null, lastCursor = null, lastCpu = null, quitting = false;
+let justUpdated = false, homeX = null, travel = null, dragTimer = null, flight = null, nameWin = null, llmWin = null, memKey = '', muttering = false, dockedFrom = null, battery = null, lastCursor = null, lastCpu = null, quitting = false;
 
 // ---------------------------------------------------------------- 存档和宠物包
 const cleanName = v => (typeof v === 'string' ? v.replace(/[\u0000-\u001f{}]/g, '').trim().slice(0, 12) : '');
@@ -30,7 +31,8 @@ function loadState() {
   const scale = Object.values(SCALES).includes(s.scale) ? s.scale : 0.75;
   const pos = s.position && Number.isFinite(s.position.x) && Number.isFinite(s.position.y) ? { x: Math.round(s.position.x), y: Math.round(s.position.y) } : null;
   return { version: pkg.version, skipVersion: typeof s.skipVersion === 'string' ? s.skipVersion : '', scale, position: pos, pack: typeof s.pack === 'string' ? s.pack : '', onTop: s.onTop !== false, stats: s.stats && typeof s.stats === 'object' ? s.stats : {},
-    sound: s.sound !== false, polite: s.polite !== false, petName: cleanName(s.petName), ownerName: cleanName(s.ownerName) };
+    sound: s.sound !== false, polite: s.polite !== false, chatty: s.chatty !== false, persona: typeof s.persona === 'string' ? s.persona.slice(0, 1200) : '',
+    llm: { baseUrl: typeof s.llm?.baseUrl === 'string' ? s.llm.baseUrl : '', model: typeof s.llm?.model === 'string' ? s.llm.model : '', keyEnc: typeof s.llm?.keyEnc === 'string' ? s.llm.keyEnc : '' }, petName: cleanName(s.petName), ownerName: cleanName(s.ownerName) };
 }
 function saveState() {
   if (!state || SMOKE) return;
@@ -123,7 +125,9 @@ function dock(edge) {
 }
 function undock() { if (dockedFrom && win && !win.isDestroyed()) win.setPosition(dockedFrom[0], dockedFrom[1]); dockedFrom = null; }
 function onEmit(type, p) {
-  if (type === 'play' || type === 'bubble') send(`pet:${type}`, p);
+  if (type === 'play') send('pet:play', p);
+  else if (type === 'bubble') send('pet:bubble', p.sticker ? { ...p, side: bubbleSide() } : p);
+  else if (type === 'mutter') mutter(false);
   else if (type === 'travel') startTravel(p);
   else if (type === 'stop') { stopTravel(); homeX = null; }
   else if (type === 'dock') dock(p.edge);
@@ -143,7 +147,7 @@ function tick() {
   const moving = !!lastCursor && Math.hypot(c.x - lastCursor.x, c.y - lastCursor.y) > 8; lastCursor = c;
   let idleSec = 0, onBattery;
   try { idleSec = powerMonitor.getSystemIdleTime(); onBattery = powerMonitor.isOnBatteryPower(); } catch { /* 个别平台不支持 */ }
-  core.tick({ hour: new Date().getHours(), idleSec, onBattery, battery: battery ?? undefined, cpu: cpuLoad(),
+  core.tick({ hour: new Date().getHours(), day: new Date().getDay(), idleSec, onBattery, battery: battery ?? undefined, cpu: cpuLoad(),
     cursor: { dx: dx / state.scale, dy: dy / state.scale, dist: Math.hypot(dx, dy) / state.scale, moving } });
 }
 
@@ -162,6 +166,11 @@ function buildMenu() {
   items.push({ type: 'separator' },
     { label: '大小', submenu: Object.entries(SCALES).map(([label, v]) => ({ label, type: 'radio', checked: state.scale === v, click: () => setScale(v) })) },
     { label: '总在最前', type: 'checkbox', checked: state.onTop, click: i => { state.onTop = i.checked; win.setAlwaysOnTop(i.checked, 'floating'); saveState(); } },
+    { label: '碎碎念', submenu: [
+      { label: '说句话', click: () => mutter(true) },
+      { label: '隔几分钟自己说一句', type: 'checkbox', checked: state.chatty, click: i => { state.chatty = i.checked; core.chatty = i.checked; saveState(); } },
+      { label: llmReady() ? '大模型设置（已接入）…' : '接入大模型，让它自己想词…', click: openLLM },
+    ] },
     { label: '我忙的时候别打扰', type: 'checkbox', checked: state.polite, click: i => { state.polite = i.checked; core.polite = i.checked; saveState(); } },
     { label: '声音', type: 'checkbox', checked: state.sound, click: i => { state.sound = i.checked; send('pet:config', { sound: state.sound }); saveState(); } },
     { label: state.petName ? `名字和称呼（${state.petName}）…` : '给它起名字…', click: openNames });
@@ -242,7 +251,7 @@ function usePack(id) {
   saveState(); stopTravel(); undock();
   ({ pack, behavior, dir: packDir } = chosen); state.pack = pack.id;
   core = new PetCore({ pack, behavior, saved: { stats: state.stats[pack.id] }, emit: onEmit, vars: { name: state.petName, owner: state.ownerName } });
-  core.polite = state.polite;
+  core.polite = state.polite; core.chatty = state.chatty;
   if (win && !win.isDestroyed()) { const { w, h } = size(); win.setSize(w, h); win.webContents.reload(); }
 }
 function quit() {
@@ -311,6 +320,69 @@ function startFlight(v) {
 }
 ipcMain.on('pet:drag', (_e, phase) => { if (phase === 'start') startDrag(); else if (phase === 'end') endDrag(); });
 
+// ---------------------------------------------------------------- 碎碎念：接了大模型就让它按人设现想一句，没接或者出错就用内置台词
+// 带表情图的气泡放在猫的旁边：猫靠屏幕右边就放左侧，否则放右侧，免得伸到屏幕外面
+function bubbleSide() {
+  const [x] = win.getPosition(), { w } = size(), wa = workArea();
+  return x + w / 2 > wa.x + wa.width / 2 ? 'left' : 'right';
+}
+function getKey() {
+  if (memKey) return memKey;
+  if (!state.llm.keyEnc) return '';
+  try { return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(state.llm.keyEnc, 'base64')) : ''; } catch { return ''; }
+}
+const llmReady = () => llm.okBase(state.llm.baseUrl) && !!state.llm.model;
+const personaText = () => state.persona || behavior.persona || '';
+function llmAsk(cfg) {
+  const messages = llm.buildMessages({ persona: cfg.persona, name: state.petName, owner: state.ownerName, now: new Date(), stickers: behavior.stickers || {}, recent: core.said });
+  return llm.ask({ baseUrl: cfg.baseUrl, model: cfg.model, key: cfg.key, messages, fetchImpl: (u, o) => net.fetch(u, o) }).then(c => {
+    const r = llm.parseReply(c, behavior.stickers || {});
+    if (!r) throw new Error('模型回的内容用不了');
+    return r;
+  });
+}
+async function mutter(manual) {
+  if (muttering || !core) return;
+  const pri = manual ? 60 : 10, ctx = { hour: new Date().getHours(), day: new Date().getDay() };
+  if (!llmReady()) return void core.mutterOffline(ctx, pri);
+  muttering = true;
+  try { core.speak(await llmAsk({ baseUrl: state.llm.baseUrl, model: state.llm.model, key: getKey(), persona: personaText() }), pri); }
+  catch (e) { console.error('大模型这次没答上来，用内置台词：', e.message); core.mutterOffline(ctx, pri); }
+  finally { muttering = false; }
+}
+function openLLM() {
+  if (llmWin && !llmWin.isDestroyed()) return llmWin.focus();
+  llmWin = new BrowserWindow({ width: 440, height: 560, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, title: '大模型设置',
+    webPreferences: { preload: path.join(__dirname, 'renderer', 'llm-preload.js'), contextIsolation: true, nodeIntegration: false } });
+  llmWin.setMenuBarVisibility(false);
+  llmWin.loadFile(path.join(__dirname, 'renderer', 'llm.html'));
+  llmWin.on('closed', () => { llmWin = null; });
+}
+// key 只进不出：设置窗口能知道“有没有存过”，但读不回 key 本身
+ipcMain.handle('llm:get', () => ({ baseUrl: state.llm.baseUrl, model: state.llm.model, hasKey: !!getKey(), persona: state.persona, defaultPersona: behavior.persona || '', canEncrypt: safeStorage.isEncryptionAvailable() }));
+const pickCfg = v => ({ baseUrl: String(v?.baseUrl || '').trim(), model: String(v?.model || '').trim(), key: String(v?.key || '').trim() || getKey(), persona: String(v?.persona || '').trim().slice(0, 1200) || behavior.persona || '' });
+ipcMain.handle('llm:test', async (_e, v) => {
+  try { const r = await llmAsk(pickCfg(v)); return { ok: true, text: r.text, sticker: r.sticker }; } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 300) }; }
+});
+ipcMain.handle('llm:save', (_e, v) => {
+  const baseUrl = String(v?.baseUrl || '').trim(), model = String(v?.model || '').trim(), key = String(v?.key || '').trim();
+  if (baseUrl && !llm.okBase(baseUrl)) return { ok: false, error: '接口地址要以 https:// 开头（本机地址可以用 http://127.0.0.1）' };
+  state.llm.baseUrl = baseUrl; state.llm.model = model; state.persona = String(v?.persona || '').trim().slice(0, 1200);
+  if (v?.clearKey) { memKey = ''; state.llm.keyEnc = ''; }
+  else if (key) {
+    if (safeStorage.isEncryptionAvailable()) { state.llm.keyEnc = safeStorage.encryptString(key).toString('base64'); memKey = ''; }
+    else { memKey = key; state.llm.keyEnc = ''; }          // 这台电脑没法加密保存：只留在内存里，不往硬盘上写明文
+  }
+  saveState();
+  if (llmWin && !llmWin.isDestroyed()) llmWin.close();
+  if (llmReady()) setTimeout(() => mutter(true), 600);
+  return { ok: true };
+});
+ipcMain.handle('pet:sticker', (_e, name) => {
+  if (typeof name !== 'string' || /[\\/]/.test(name) || name.startsWith('.')) return null;
+  try { return fs.readFileSync(path.join(packDir, 'stickers', `${name}.png`)); } catch { return null; }
+});
+
 // 起名字：一个小窗口，填它叫什么、它怎么叫你
 function openNames() {
   if (nameWin && !nameWin.isDestroyed()) return nameWin.focus();
@@ -344,7 +416,7 @@ else app.whenReady().then(() => {
   setInterval(tick, 1000);
   setInterval(saveState, 30000);
   if (!SMOKE) { setTimeout(() => checkUpdate(false), 8000); setInterval(() => checkUpdate(false), 6 * 3600 * 1000); }   // 启动后查一次，之后每 6 小时查一次
-  if (SMOKE) require('./test/smoke-main')({ app, win, getCore: () => core, behavior, screen, size, isDocked: () => !!dockedFrom, throwPet: v => { stopTravel(); undock(); core.dragStart(); startFlight(v); }, flying: () => !!flight, flightLimits, openNames, nameWindow: () => nameWin, names: () => ({ petName: state.petName, ownerName: state.ownerName, vars: core.vars }), menuLabels: () => buildMenu().items.map(i => i.label) });
+  if (SMOKE) require('./test/smoke-main')({ app, win, getCore: () => core, behavior, screen, size, isDocked: () => !!dockedFrom, throwPet: v => { stopTravel(); undock(); core.dragStart(); startFlight(v); }, flying: () => !!flight, flightLimits, openNames, nameWindow: () => nameWin, mutter, setLLM: v => { state.llm.baseUrl = v.baseUrl; state.llm.model = v.model; memKey = v.key || ''; }, openLLM, llmWindow: () => llmWin, names: () => ({ petName: state.petName, ownerName: state.ownerName, vars: core.vars }), menuLabels: () => buildMenu().items.map(i => i.label) });
 });
 app.on('window-all-closed', () => { if (!quitting) quit(); });
 app.on('before-quit', saveState);
