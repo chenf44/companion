@@ -102,9 +102,10 @@ module.exports = async ({ app, win, getCore, behavior, screen, size, isDocked, m
     await sleep(900);
     result.checks.names = { placeholder: shown, saved: names(), windowClosed: !nameWindow(), bubble: (await probe()).bubble, line: getCore().line(['{owner}，我是{name}。']) };
     result.checks.menu = menuLabels().filter(Boolean);
+    result.checks.status = JSON.parse((await get(`http://127.0.0.1:${port}/status`)).body);
     const c = result.checks;
     result.ok = c.menu.some(l => l.startsWith('检查更新')) && c.transparency.cornerAlpha === 0 && c.transparency.bodyAlpha > 200 && c.clickOnEmptySpace === '待机-呼吸' && c.agent.unknownState === 404
-      && !c.thrown.stillFlying && c.thrown.landedOnFloor && c.thrown.insideX && c.thrown.impacts >= 1 && c.thrown.lands >= 1 && c.thrown.tiltAfter === '' && c.thrown.clicksHeard >= 1 && c.menu.includes('声音') && c.names.saved.petName === '阿嘎' && c.names.saved.ownerName === '老板' && c.names.windowClosed && c.names.line === '老板，我是阿嘎。'
+      && !c.thrown.stillFlying && c.thrown.landedOnFloor && c.thrown.insideX && c.thrown.impacts >= 1 && c.thrown.lands >= 1 && c.thrown.tiltAfter === '' && c.thrown.clicksHeard >= 1 && c.menu.includes('声音') && c.menu.includes('我忙的时候别打扰') && typeof c.status.focused === 'boolean' && c.names.saved.petName === '阿嘎' && c.names.saved.ownerName === '老板' && c.names.windowClosed && c.names.line === '老板，我是阿嘎。'
       && c.dock.bottomEdge === c.dock.screenBottom && c.undock.back && !c.undock.docked && Math.abs(c.walk.movedBy - c.walk.expected) <= 4;
   } catch (e) { result.error = String(e && e.stack ? e.stack : e); }
   fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(result, null, 2));

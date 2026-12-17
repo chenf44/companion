@@ -174,14 +174,16 @@
           "母鸡蹲"
         ],
         "weight": 3,
-        "lazy": true
+        "lazy": true,
+        "quiet": true
       },
       {
         "name": "舔毛洗脸",
         "clips": [
           "舔毛洗脸"
         ],
-        "weight": 3
+        "weight": 3,
+        "quiet": true
       },
       {
         "name": "荡秋千",
@@ -200,7 +202,8 @@
           "躺平摆烂"
         ],
         "weight": 2,
-        "lazy": true
+        "lazy": true,
+        "quiet": true
       },
       {
         "name": "晒太阳",
@@ -212,14 +215,16 @@
         "hours": [
           9,
           17
-        ]
+        ],
+        "quiet": true
       },
       {
         "name": "伸懒腰",
         "clips": [
           "伸懒腰"
         ],
-        "weight": 2
+        "weight": 2,
+        "quiet": true
       },
       {
         "name": "打哈欠",
@@ -227,7 +232,8 @@
           "打哈欠"
         ],
         "weight": 2,
-        "lazy": true
+        "lazy": true,
+        "quiet": true
       },
       {
         "name": "东张西望",
@@ -310,7 +316,8 @@
         "clips": [
           "甩尾巴"
         ],
-        "weight": 3
+        "weight": 3,
+        "quiet": true
       },
       {
         "name": "朝前伸懒腰",
@@ -325,7 +332,8 @@
           "侧躺伸爪"
         ],
         "weight": 2,
-        "lazy": true
+        "lazy": true,
+        "quiet": true
       },
       {
         "name": "蹲着等",
@@ -333,7 +341,8 @@
           "等待-蹲着"
         ],
         "weight": 1,
-        "lazy": true
+        "lazy": true,
+        "quiet": true
       },
       {
         "name": "埋伏",
@@ -807,5 +816,32 @@
   "bubbleSwat": {
     "chance": 0.08,
     "clip": "点击-不耐烦"
+  },
+  "focus": {
+    "after": 20,
+    "activeWithin": 2,
+    "pauseAfter": 4,
+    "nearPet": 170,
+    "interval": [
+      90,
+      180
+    ],
+    "gazeCooldown": 45,
+    "wakeWithin": [
+      1.5,
+      4
+    ],
+    "longPause": {
+      "minutes": 10,
+      "clips": [
+        "伸懒腰"
+      ],
+      "bubbles": [
+        "歇会儿？",
+        "{owner}，歇会儿。",
+        "忙完了？",
+        "终于停了。"
+      ]
+    }
   }
 }

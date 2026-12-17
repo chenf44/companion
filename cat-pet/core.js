@@ -62,6 +62,7 @@ class PetCore {
     const t = this.now();
     this.lastTouch = t; this.lastTick = t; this.nextAuto = t + 20000; this.activeSince = t;
     this.cool = {}; this.wasOnBattery = null; this.cpuHighSince = null; this.ctx = {};
+    this.polite = true; this.focused = false; this.busySince = null;      // 看场合：你连着在用电脑时它安静，你停下来它才活跃
   }
 
   // ---------------------------------------------------------------- 基础：播放队列
@@ -119,9 +120,31 @@ class PetCore {
     const ag = this.b.agent?.states?.[this.agentState];
     if (ag && this.has(ag.clips) && !ag.once) { this.mode = 'idle'; this.pri = 0; this.run([this.pick(ag.clips)], PRI.agent); return; }
     this.mode = 'idle'; this.pri = 0;
-    const [lo, hi] = this.b.autonomous?.interval || [20, 45];
-    this.nextAuto = this.now() + (lo + this.random() * (hi - lo)) * 1000;
+    this.nextAuto = this.now() + this._autoGap();
     this._play(this.pick(this.pack.idle), true);
+  }
+  _autoGap() {
+    const [lo, hi] = (this.focused && this.b.focus?.interval) || this.b.autonomous?.interval || [20, 45];
+    return (lo + this.random() * (hi - lo)) * 1000;
+  }
+  // 看场合。idleSec 是距离你上一次碰键盘或鼠标过了几秒：一直很小就是你在连着用电脑。
+  // 鼠标就在它身边不算忙（那是在逗它）；停手几秒就算歇下来了。
+  _attend(t, idleSec, cur) {
+    const f = this.b.focus; if (!f || !this.polite || !Number.isFinite(idleSec)) { this.focused = false; this.busySince = null; return; }
+    const was = this.focused;
+    if (idleSec < (f.activeWithin ?? 2)) this.busySince = this.busySince ?? t;
+    else if (idleSec >= (f.pauseAfter ?? 4) && this.busySince !== null) {
+      const streak = t - this.busySince; this.busySince = null; this.focused = false;
+      if (was) {                                 // 刚从忙里歇下来：很快就动一动；忙了很久的话，过来说一句
+        this.nextAuto = Math.min(this.nextAuto, t + ((f.wakeWithin?.[0] ?? 1.5) + this.random() * ((f.wakeWithin?.[1] ?? 4) - (f.wakeWithin?.[0] ?? 1.5))) * 1000);
+        const lp = f.longPause;
+        if (lp && streak >= (lp.minutes ?? 10) * 60000 && this.mode === 'idle' && !this.sleeping) this.run(lp.clips, PRI.auto, { bubbles: lp.bubbles });
+      }
+      return;
+    }
+    const near = !!cur && cur.dist < (f.nearPet ?? 170);
+    this.focused = this.busySince !== null && !near && t - this.busySince >= (f.after ?? 20) * 1000;
+    if (this.focused && !was) this.nextAuto = Math.max(this.nextAuto, t + this._autoGap());     // 刚进入忙的状态：把原本马上要做的事推后
   }
   start() {
     const s = this.b.system?.startup;
@@ -243,6 +266,7 @@ class PetCore {
     }
     const idleSec = ctx.idleSec ?? 0;
     if (idleSec > 120) this.activeSince = t;
+    this._attend(t, ctx.idleSec, ctx.cursor);
     if (this.sleeping) {
       if (this.sleptByIdle && idleSec < 2) return this.wake(this.b.system?.welcomeBack);
       const turn = this.b.sleep?.turn;        // 睡着时隔一阵翻个身或做个梦，然后接着睡
@@ -269,7 +293,7 @@ class PetCore {
 
     // 长时间不理它：走到鼠标附近求关注
     const ng = this.b.neglect, cur = ctx.cursor;
-    if (ng && cur && t - this.lastTouch > (ng.after ?? 600) * 1000 && idleSec < 30 && ready('neglect', ng.after ?? 600)) {
+    if (ng && cur && !this.focused && t - this.lastTouch > (ng.after ?? 600) * 1000 && idleSec >= (ng.waitPause ?? 2) && idleSec < 30 && ready('neglect', ng.after ?? 600)) {   // 等你手停下来才过来，不在你打字的时候往鼠标上凑
       mark('neglect');
       const clip = cur.dx < 0 ? ng.walk?.left : ng.walk?.right, items = [];
       if (clip && Math.abs(cur.dx) > 140) items.push({ clip, travel: { toCursor: true, speed: ng.walk.speed ?? 70 } });
@@ -280,7 +304,7 @@ class PetCore {
 
     // 鼠标在附近晃：看过去
     const g = this.b.gaze;
-    if (g && cur && cur.moving && cur.dist > 130 && cur.dist < (g.range ?? 520) && ready('gaze', g.cooldown ?? 8)) {
+    if (g && cur && cur.moving && cur.dist > 130 && cur.dist < (g.range ?? 520) && ready('gaze', this.focused ? (this.b.focus.gazeCooldown ?? 45) : (g.cooldown ?? 8))) {
       const dir = Math.abs(cur.dx) >= Math.abs(cur.dy) ? (cur.dx < 0 ? 'left' : 'right') : (cur.dy < 0 ? 'up' : null);
       if (dir && g[dir]) { mark('gaze'); if (this.run([g[dir]], PRI.gaze)) return; }
     }
@@ -291,7 +315,8 @@ class PetCore {
     const cfg = this.b.autonomous;
     let pool = cfg ? cfg.items.filter(i => inHours(ctx.hour ?? 12, i.hours)) : [];
     if (!pool.length) pool = this.pack.random.map(c => ({ clips: [c], weight: 1 }));
-    if (!pool.length) { this.nextAuto = this.now() + 30000; return false; }
+    if (this.focused) pool = pool.filter(i => i.quiet).map(i => ({ ...i, bubbles: null }));      // 你在忙：只做原地的安静小动作，不说话、不乱跑
+    if (!pool.length) { this.nextAuto = this.now() + (this.focused ? this._autoGap() : 30000); return false; }
     const tired = this.stats.energy < 30;
     const w = i => (i.weight ?? 1) * (tired && i.lazy ? 2.5 : 1) * (tired && i.parkour ? 0 : 1);
     let r = this.random() * pool.reduce((a, i) => a + w(i), 0), item = pool[pool.length - 1];

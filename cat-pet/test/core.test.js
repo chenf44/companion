@@ -140,7 +140,7 @@ test('自主活动：到时间自己找事做；贴边偷看会先贴边、播�
 test('长时间不理它：朝鼠标走过去，走到后伸爪求关注', () => {
   const p = make(); p.core.start(); p.finish();
   p.core.nextAuto = Infinity;
-  p.advance(601000); p.core.tick({ hour: 12, idleSec: 0, cursor: { dx: 500, dy: 0, dist: 500, moving: false } });
+  p.advance(601000); p.core.tick({ hour: 12, idleSec: 3, cursor: { dx: 500, dy: 0, dist: 500, moving: false } });
   assert.deepStrictEqual([p.last('play').clip, p.last('play').loop], ['走路-右', true]);
   assert.strictEqual(p.last('travel').toCursor, true);
   p.core.arrived(); assert.strictEqual(p.last('play').clip, '求关注');
@@ -298,4 +298,59 @@ test('被甩出去落地和轻轻放下，反应不一样', () => {
   assert.strictEqual(b.last('play').clip, '点击-吓一跳');
   assert.strictEqual(b.last('bubble').text, '干嘛！');
   assert.ok(b.core.stats.mood < mood, '被甩会不高兴');
+});
+
+// ---------------------------------------------------------------- 看场合
+const work = (p, seconds, extra = {}) => { for (let i = 0; i < seconds; i += 1) { p.advance(1000); p.core.tick({ hour: 14, idleSec: 0, ...extra }); p.finish(); } };   // 你连着用了这么多秒电脑
+const rest = (p, seconds) => { for (let i = 1; i <= seconds; i += 1) { p.advance(1000); p.core.tick({ hour: 14, idleSec: i }); p.finish(); } };                         // 你停手了这么多秒
+test('看场合：你连着用电脑 20 秒以后它就不再自己闹腾', () => {
+  const p = make({ random: () => 0.5 }); p.core.start(); p.finish();
+  const plays = () => p.log.filter(e => e.type === 'play' && e.clip !== '待机-呼吸').length;
+  work(p, 19); assert.ok(!p.core.focused, '19 秒还不算忙');
+  work(p, 3); assert.ok(p.core.focused, '过了 20 秒算忙');
+  const n = plays(), bubbles = p.log.filter(e => e.type === 'bubble').length, mark = p.log.length;      // 从这里开始才是“忙的时候”
+  work(p, 60); assert.strictEqual(plays(), n, '忙的头一分钟里一个动作都不做');
+  work(p, 150); p.finish();
+  const done = p.log.filter(e => e.type === 'play' && e.clip !== '待机-呼吸').slice(n).map(e => e.clip);
+  assert.ok(done.length >= 1 && done.length <= 3, `忙的时候隔很久才动一下，实际 ${done.length} 次`);
+  const quiet = new Set(rawBeh.autonomous.items.filter(i => i.quiet).flatMap(i => i.clips));
+  assert.ok(done.every(c => quiet.has(c)), `忙的时候只做安静的小动作，实际 ${done}`);
+  assert.strictEqual(p.log.filter(e => e.type === 'bubble').length, bubbles, '忙的时候不说话');
+  assert.ok(!p.log.slice(mark).some(e => e.type === 'travel' || e.type === 'dock'), '忙的时候不乱跑、不贴边');
+});
+test('看场合：你一停手，它几秒内就活跃起来', () => {
+  const p = make({ random: () => 0.5 }); p.core.start(); p.finish();
+  work(p, 40); assert.ok(p.core.focused);
+  const n = p.log.filter(e => e.type === 'play').length;
+  rest(p, 8);
+  assert.ok(!p.core.focused);
+  assert.ok(p.log.filter(e => e.type === 'play').length > n, '停手 8 秒内应当已经动起来了');
+});
+test('看场合：鼠标就在它身边不算忙，照常陪你玩', () => {
+  const p = make({ random: () => 0.5 }); p.core.start(); p.finish();
+  work(p, 40, { cursor: { dx: 60, dy: 0, dist: 60, moving: true } });
+  assert.ok(!p.core.focused);
+});
+test('看场合：忙了十分钟以上再停手，它会过来说一句', () => {
+  const p = make({ random: () => 0.5, vars: { owner: '老板' } }); p.core.start(); p.finish();
+  p.core.b.system.longUse = null;
+  for (let i = 0; i < 660; i += 1) { p.advance(1000); p.core.tick({ hour: 14, idleSec: 0 }); p.finish(); }
+  rest(p, 5);
+  assert.ok(['歇会儿？', '老板，歇会儿。', '忙完了？', '终于停了。'].includes(p.last('bubble').text), p.last('bubble') && p.last('bubble').text);
+});
+test('看场合：你在忙的时候它不会走到鼠标旁边求关注，等你停手才来', () => {
+  const p = make(); p.core.start(); p.finish();
+  p.core.nextAuto = Infinity; p.advance(601000);
+  const far = { dx: 500, dy: 0, dist: 500, moving: false };
+  const mark = p.log.length;                     // 开机时它是跑进来的，那次走动不算
+  work(p, 40, { cursor: far }); p.core.nextAuto = Infinity;
+  assert.ok(!p.log.slice(mark).some(e => e.type === 'travel'), '你在打字，它不过来');
+  p.advance(1000); p.core.tick({ hour: 14, idleSec: 5, cursor: far }); p.core.nextAuto = Infinity;
+  p.advance(1000); p.core.tick({ hour: 14, idleSec: 6, cursor: far });
+  assert.ok(p.log.slice(mark).some(e => e.type === 'travel' && e.toCursor), '停手以后才朝鼠标走过来');
+});
+test('看场合：关掉这个开关就和以前一样', () => {
+  const p = make({ random: () => 0.5 }); p.core.start(); p.finish(); p.core.polite = false;
+  work(p, 60); assert.ok(!p.core.focused);
+  assert.ok(p.log.filter(e => e.type === 'play' && e.clip !== '待机-呼吸').length >= 2);
 });

@@ -30,7 +30,7 @@ function loadState() {
   const scale = Object.values(SCALES).includes(s.scale) ? s.scale : 0.75;
   const pos = s.position && Number.isFinite(s.position.x) && Number.isFinite(s.position.y) ? { x: Math.round(s.position.x), y: Math.round(s.position.y) } : null;
   return { version: pkg.version, skipVersion: typeof s.skipVersion === 'string' ? s.skipVersion : '', scale, position: pos, pack: typeof s.pack === 'string' ? s.pack : '', onTop: s.onTop !== false, stats: s.stats && typeof s.stats === 'object' ? s.stats : {},
-    sound: s.sound !== false, petName: cleanName(s.petName), ownerName: cleanName(s.ownerName) };
+    sound: s.sound !== false, polite: s.polite !== false, petName: cleanName(s.petName), ownerName: cleanName(s.ownerName) };
 }
 function saveState() {
   if (!state || SMOKE) return;
@@ -162,6 +162,7 @@ function buildMenu() {
   items.push({ type: 'separator' },
     { label: '大小', submenu: Object.entries(SCALES).map(([label, v]) => ({ label, type: 'radio', checked: state.scale === v, click: () => setScale(v) })) },
     { label: '总在最前', type: 'checkbox', checked: state.onTop, click: i => { state.onTop = i.checked; win.setAlwaysOnTop(i.checked, 'floating'); saveState(); } },
+    { label: '我忙的时候别打扰', type: 'checkbox', checked: state.polite, click: i => { state.polite = i.checked; core.polite = i.checked; saveState(); } },
     { label: '声音', type: 'checkbox', checked: state.sound, click: i => { state.sound = i.checked; send('pet:config', { sound: state.sound }); saveState(); } },
     { label: state.petName ? `名字和称呼（${state.petName}）…` : '给它起名字…', click: openNames });
   const packs = listPacks();
@@ -225,7 +226,7 @@ function startAgentServer() {
     const u = new URL(req.url, 'http://127.0.0.1'), m = u.pathname.match(/^\/state\/([\w-]+)$/);
     const name = m ? m[1] : (u.pathname === '/state' ? u.searchParams.get('s') : null);
     const reply = (code, body) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(body)); };
-    if (u.pathname === '/status') return reply(200, { ok: true, state: core.agentState, clip: core.current?.clip, stats: core.stats });
+    if (u.pathname === '/status') return reply(200, { ok: true, state: core.agentState, clip: core.current?.clip, stats: core.stats, focused: core.focused });
     if (!name) return reply(404, { ok: false, error: '用法：/state/<状态名>', states: Object.keys(behavior.agent.states) });
     return core.agent(name) ? reply(200, { ok: true, state: name }) : reply(404, { ok: false, error: `没有这个状态：${name}`, states: Object.keys(behavior.agent.states) });
   });
@@ -241,6 +242,7 @@ function usePack(id) {
   saveState(); stopTravel(); undock();
   ({ pack, behavior, dir: packDir } = chosen); state.pack = pack.id;
   core = new PetCore({ pack, behavior, saved: { stats: state.stats[pack.id] }, emit: onEmit, vars: { name: state.petName, owner: state.ownerName } });
+  core.polite = state.polite;
   if (win && !win.isDestroyed()) { const { w, h } = size(); win.setSize(w, h); win.webContents.reload(); }
 }
 function quit() {
