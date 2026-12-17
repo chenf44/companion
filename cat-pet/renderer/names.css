@@ -1,0 +1,9 @@
+body { margin: 0; padding: 18px 20px; font: 14px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; color: #2b2f3a; background: #f6f3ee; user-select: none; }
+label { display: block; margin: 0 0 4px; font-weight: 600; }
+input { box-sizing: border-box; width: 100%; margin: 0 0 12px; padding: 7px 9px; font: inherit; color: inherit; background: #fff; border: 1.5px solid #b9b3a8; border-radius: 7px; }
+input:focus-visible { outline: 2px solid #4a6fd6; outline-offset: 1px; border-color: #4a6fd6; }
+p { margin: 0 0 14px; font-size: 12px; color: #6b6f7a; }
+.row { display: flex; justify-content: flex-end; gap: 8px; }
+button { padding: 6px 16px; font: inherit; border-radius: 7px; border: 1.5px solid #b9b3a8; background: #fff; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 2px solid #4a6fd6; outline-offset: 1px; }
+#ok { background: #3b3f4c; border-color: #3b3f4c; color: #fff; }

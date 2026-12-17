@@ -14,7 +14,7 @@ function make(opts = {}) {
   const log = []; let t = 1_800_000_000_000;
   const core = new PetCore({
     pack: normalizePack('cat', rawPack, has), behavior: normalizeBehavior(rawBeh, has), saved: opts.saved,
-    emit: (type, p) => log.push({ type, ...p }), random: opts.random || (() => 0), now: () => t,
+    emit: (type, p) => log.push({ type, ...p }), random: opts.random || (() => 0), now: () => t, vars: opts.vars, hour: () => opts.hour ?? 10,
   });
   const api = {
     core, log, advance: ms => { t += ms; },
@@ -43,7 +43,7 @@ test('启动：先伸懒腰打招呼，播完回到待机循环', () => {
   const p = make(); p.core.start();
   assert.deepStrictEqual([p.last('play').clip, p.last('travel').enter], ['跑步-左', 260]);     // 先从旁边跑进来
   p.core.arrived();
-  assert.strictEqual(p.last('play').clip, '伸懒腰'); assert.strictEqual(p.last('bubble').text, '又见面了。');
+  assert.strictEqual(p.last('play').clip, '伸懒腰'); assert.strictEqual(p.last('bubble').text, '来了？');
   p.finish();
   assert.deepStrictEqual([p.last('play').clip, p.last('play').loop, p.core.mode], ['待机-呼吸', true, 'idle']);
 });
@@ -264,4 +264,38 @@ test('联网更新：没有新版就什么都不返回；有新版先只拿到�
     assert.deepStrictEqual([up.readPackage(path.join(app, 'cat-pet')).version, zipHits], ['2.0.0', 1]);
     await assert.rejects(up.checkRemote(base + '/nope', '1.0.0'), /404/);
   } finally { srv.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('台词：没填称呼时不会说出带称呼的那几句，填了以后会把称呼填进去', () => {
+  const a = make();
+  for (let i = 0; i < 40; i += 1) assert.ok(!/[{}]/.test(a.core.line(['{owner}，早。', '早。'])));
+  assert.strictEqual(a.core.line(['{owner}，早。']), '', '只有带称呼的台词可选时，宁可不说');
+  const b = make({ vars: { owner: '老板', name: '阿嘎' } });
+  assert.strictEqual(b.core.line(['{owner}，我是{name}。']), '老板，我是阿嘎。');
+});
+test('开机招呼按时间段说', () => {
+  const morning = make({ hour: 7 }); morning.core.start();
+  assert.ok(['早。', '这么早？'].includes(morning.last('bubble').text), morning.last('bubble').text);
+  const night = make({ hour: 23, vars: { owner: '老板' }, random: () => 0.5 }); night.core.start();
+  assert.strictEqual(night.last('bubble').text, '老板，该睡了。');
+});
+test('离开一阵它会睡着，回来时醒过来打招呼', () => {
+  const p = make({ hour: 15 }); p.core.start(); p.finish();
+  p.core.tick({ hour: 15, idleSec: 400 }); p.finish();
+  assert.ok(p.core.sleeping);
+  p.core.tick({ hour: 15, idleSec: 0 });
+  assert.ok(!p.core.sleeping);
+  assert.ok(['回来了？', '去哪了？', '等你半天了。'].includes(p.last('bubble').text), p.last('bubble').text);
+  p.finish(); assert.strictEqual(p.last('play').clip, '待机-呼吸');
+});
+test('被甩出去落地和轻轻放下，反应不一样', () => {
+  const a = make(); a.core.start(); a.finish();
+  a.core.dragStart(); a.core.dragEnd();
+  assert.strictEqual(a.last('play').clip, '松开-落地');
+  const b = make(); b.core.start(); b.finish();
+  const mood = b.core.stats.mood;
+  b.core.dragStart(); b.core.dragEnd({ thrown: true });
+  assert.strictEqual(b.last('play').clip, '点击-吓一跳');
+  assert.strictEqual(b.last('bubble').text, '干嘛！');
+  assert.ok(b.core.stats.mood < mood, '被甩会不高兴');
 });

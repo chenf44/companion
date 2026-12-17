@@ -8,25 +8,29 @@ const os = require('node:os');
 const http = require('node:http');
 const { PetCore, normalizePack, normalizeBehavior } = require('./core');
 const updater = require('./updater');
+const physics = require('./physics');
 const pkg = require('./package.json');
 
 const SMOKE = process.env.PET_SMOKE === '1';
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');   // 音效是程序合成的，落地、撞墙这些不是由点击直接触发，也要能响
 app.commandLine.appendSwitch('log-level', '3');   // 播放透明视频时 Chromium 会刷一行无害的 “Unsupported pixel format”，关掉
 const SCALES = { 小: 0.5, 中: 0.75, 大: 1 };
 const stateFile = () => path.join(app.getPath('userData'), 'state.json');
 const petDirs = () => [path.join(__dirname, 'pets'), path.join(app.getPath('userData'), 'pets')];
 
 let win, tray, core, pack, behavior, packDir, state, server;
-let justUpdated = false, homeX = null, travel = null, dragTimer = null, dockedFrom = null, battery = null, lastCursor = null, lastCpu = null, quitting = false;
+let justUpdated = false, homeX = null, travel = null, dragTimer = null, flight = null, nameWin = null, dockedFrom = null, battery = null, lastCursor = null, lastCpu = null, quitting = false;
 
 // ---------------------------------------------------------------- 存档和宠物包
+const cleanName = v => (typeof v === 'string' ? v.replace(/[\u0000-\u001f{}]/g, '').trim().slice(0, 12) : '');
 function loadState() {
   let s = {}, existed = false;
   try { s = JSON.parse(fs.readFileSync(stateFile(), 'utf8')); existed = true; } catch { /* 第一次运行，或存档坏了：用默认值 */ }
   justUpdated = existed && s.version !== pkg.version;      // 换了版本后第一次启动：打完招呼说一声
   const scale = Object.values(SCALES).includes(s.scale) ? s.scale : 0.75;
   const pos = s.position && Number.isFinite(s.position.x) && Number.isFinite(s.position.y) ? { x: Math.round(s.position.x), y: Math.round(s.position.y) } : null;
-  return { version: pkg.version, skipVersion: typeof s.skipVersion === 'string' ? s.skipVersion : '', scale, position: pos, pack: typeof s.pack === 'string' ? s.pack : '', onTop: s.onTop !== false, stats: s.stats && typeof s.stats === 'object' ? s.stats : {} };
+  return { version: pkg.version, skipVersion: typeof s.skipVersion === 'string' ? s.skipVersion : '', scale, position: pos, pack: typeof s.pack === 'string' ? s.pack : '', onTop: s.onTop !== false, stats: s.stats && typeof s.stats === 'object' ? s.stats : {},
+    sound: s.sound !== false, petName: cleanName(s.petName), ownerName: cleanName(s.ownerName) };
 }
 function saveState() {
   if (!state || SMOKE) return;
@@ -147,7 +151,7 @@ function tick() {
 function buildMenu() {
   const s = core.stats, b = behavior, n = v => Math.round(v);
   const items = [
-    { label: `${pack.name}　饱食 ${n(s.satiety)}　心情 ${n(s.mood)}　精力 ${n(s.energy)}　亲密 ${n(s.intimacy)}`, enabled: false },
+    { label: `${state.petName || pack.name}　饱食 ${n(s.satiety)}　心情 ${n(s.mood)}　精力 ${n(s.energy)}　亲密 ${n(s.intimacy)}`, enabled: false },
     { type: 'separator' },
   ];
   if (b.food.length) items.push({ label: '喂食', submenu: b.food.map(f => ({ label: f.label, click: () => core.feed(f.id) })) });
@@ -157,7 +161,9 @@ function buildMenu() {
   if (pack.sleep) items.push(core.sleeping ? { label: '叫醒', click: () => core.wake() } : { label: '去睡觉', click: () => core.goSleep(false) });
   items.push({ type: 'separator' },
     { label: '大小', submenu: Object.entries(SCALES).map(([label, v]) => ({ label, type: 'radio', checked: state.scale === v, click: () => setScale(v) })) },
-    { label: '总在最前', type: 'checkbox', checked: state.onTop, click: i => { state.onTop = i.checked; win.setAlwaysOnTop(i.checked, 'floating'); saveState(); } });
+    { label: '总在最前', type: 'checkbox', checked: state.onTop, click: i => { state.onTop = i.checked; win.setAlwaysOnTop(i.checked, 'floating'); saveState(); } },
+    { label: '声音', type: 'checkbox', checked: state.sound, click: i => { state.sound = i.checked; send('pet:config', { sound: state.sound }); saveState(); } },
+    { label: state.petName ? `名字和称呼（${state.petName}）…` : '给它起名字…', click: openNames });
   const packs = listPacks();
   if (packs.length > 1) items.push({ label: '更换宠物', submenu: packs.map(p => ({ label: p.pack.name, type: 'radio', checked: p.pack.id === pack.id, click: () => usePack(p.pack.id) })) });
   if (server) items.push({ label: `编程助手接口　127.0.0.1:${server.address().port}`, enabled: false });
@@ -234,7 +240,7 @@ function usePack(id) {
   if (!chosen) throw new Error('pets 文件夹里没有可用的宠物包');
   saveState(); stopTravel(); undock();
   ({ pack, behavior, dir: packDir } = chosen); state.pack = pack.id;
-  core = new PetCore({ pack, behavior, saved: { stats: state.stats[pack.id] }, emit: onEmit });
+  core = new PetCore({ pack, behavior, saved: { stats: state.stats[pack.id] }, emit: onEmit, vars: { name: state.petName, owner: state.ownerName } });
   if (win && !win.isDestroyed()) { const { w, h } = size(); win.setSize(w, h); win.webContents.reload(); }
 }
 function quit() {
@@ -244,7 +250,7 @@ function quit() {
   try { core.quit(bye); } catch { bye(); }
 }
 
-ipcMain.handle('pet:init', () => ({ frame: pack.frame, scale: state.scale, regions: behavior.regions || {}, platform: process.platform, smoke: SMOKE }));
+ipcMain.handle('pet:init', () => ({ frame: pack.frame, scale: state.scale, regions: behavior.regions || {}, platform: process.platform, smoke: SMOKE, sound: state.sound }));
 ipcMain.handle('pet:clip', (_e, name) => {
   if (typeof name !== 'string' || /[\\/]/.test(name) || name.startsWith('.')) return null;
   try { return fs.readFileSync(path.join(packDir, 'clips', `${name}.webm`)); } catch { return null; }
@@ -259,17 +265,67 @@ ipcMain.on('pet:stroke', (_e, p) => core.stroke(p || {}));
 ipcMain.on('pet:battery', (_e, level) => { battery = Number.isFinite(level) ? level : null; });
 ipcMain.on('pet:menu', () => buildMenu().popup({ window: win }));
 ipcMain.on('pet:ignore', (_e, on) => { if (win && process.platform !== 'linux') win.setIgnoreMouseEvents(!!on, { forward: true }); });
-ipcMain.on('pet:drag', (_e, phase) => {
-  if (phase === 'start' && !dragTimer) {
-    stopTravel(); undock(); core.dragStart();
-    const { w, h } = size();
-    // 像被拎着后颈：让鼠标正好捏在猫的头顶上方
-    dragTimer = setInterval(() => { const c = screen.getCursorScreenPoint(); if (win && !win.isDestroyed()) win.setPosition(Math.round(c.x - w / 2), Math.round(c.y - h * 0.13)); }, 16);
-  } else if (phase === 'end' && dragTimer) {
-    clearInterval(dragTimer); dragTimer = null;
-    const [x, y] = win.getPosition(), p = clampToScreen(x, y); win.setPosition(p.x, p.y);
-    core.dragEnd(); saveState();
-  }
+// 拖拽：窗口像被弹簧拉着一样追鼠标（鼠标捏在猫的后颈上）；松手时够快就甩出去，慢就原地放下
+function grabPoint() { const { w, h } = size(), c = screen.getCursorScreenPoint(); return { x: c.x - w / 2, y: c.y - h * 0.13 }; }
+function startDrag() {
+  if (dragTimer) return;
+  stopFlight(); stopTravel(); undock(); core.dragStart();
+  const [x, y] = win.getPosition(), s = { x, y, vx: 0, vy: 0 }; let last = Date.now();
+  dragTimer = setInterval(() => {
+    if (!win || win.isDestroyed()) return;
+    const now = Date.now(); physics.springStep(s, grabPoint(), (now - last) / 1000); last = now;
+    win.setPosition(Math.round(s.x), Math.round(s.y));
+  }, 16);
+  dragTimer.body = s;
+}
+function endDrag() {
+  if (!dragTimer) return;
+  const s = dragTimer.body; clearInterval(dragTimer); dragTimer = null;
+  const v = physics.releaseVelocity(s, state.scale);
+  if (v) return startFlight(v);
+  const [x, y] = win.getPosition(), p = clampToScreen(x, y); win.setPosition(p.x, p.y);
+  core.dragEnd(); saveState();
+}
+// 甩出去以后：受重力下落，撞到屏幕边反弹，落到屏幕底边停下
+function flightLimits() {
+  const { w, h } = size(), [x, y] = win.getPosition();
+  const wa = screen.getDisplayNearestPoint({ x: Math.round(x + w / 2), y: Math.round(y + h / 2) }).workArea;
+  return { minX: wa.x - w * 0.29, maxX: wa.x + wa.width - w * 0.65, minY: wa.y - h * 0.18, maxY: wa.y + wa.height - h };   // 按猫的身体而不是整个透明窗口算边界
+}
+function stopFlight() { if (flight) { clearInterval(flight.timer); flight = null; send('pet:fx', { type: 'tilt', deg: 0 }); } }
+function startFlight(v) {
+  stopFlight();
+  const [x, y] = win.getPosition(), lim = flightLimits(), s = { x, y, vx: v.vx, vy: v.vy, grounded: false, resting: false };
+  let last = Date.now(), tilt = 0; const began = last;
+  flight = { timer: setInterval(() => {
+    if (!win || win.isDestroyed()) return stopFlight();
+    const now = Date.now(), hits = physics.flightStep(s, (now - last) / 1000, lim, state.scale); last = now;
+    win.setPosition(Math.round(s.x), Math.round(s.y));
+    for (const h of hits) if (h.speed > 160) send('pet:fx', { type: h.side === 'floor' ? 'land' : 'impact', side: h.side, strength: Math.min(1, h.speed / 1800) });
+    const deg = Math.round(physics.tiltOf(s, state.scale));
+    if (deg !== tilt) { tilt = deg; send('pet:fx', { type: 'tilt', deg }); }
+    if (s.resting || now - began > 8000) { stopFlight(); core.dragEnd({ thrown: true }); saveState(); }
+  }, 16) };
+}
+ipcMain.on('pet:drag', (_e, phase) => { if (phase === 'start') startDrag(); else if (phase === 'end') endDrag(); });
+
+// 起名字：一个小窗口，填它叫什么、它怎么叫你
+function openNames() {
+  if (nameWin && !nameWin.isDestroyed()) return nameWin.focus();
+  nameWin = new BrowserWindow({ width: 340, height: 250, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, title: '名字和称呼',
+    webPreferences: { preload: path.join(__dirname, 'renderer', 'names-preload.js'), contextIsolation: true, nodeIntegration: false } });
+  nameWin.setMenuBarVisibility(false);
+  nameWin.loadFile(path.join(__dirname, 'renderer', 'names.html'));
+  nameWin.on('closed', () => { nameWin = null; });
+}
+ipcMain.handle('names:get', () => ({ petName: state.petName, ownerName: state.ownerName, fallback: pack.name }));
+ipcMain.on('names:set', (_e, v) => {
+  state.petName = cleanName(v && v.petName); state.ownerName = cleanName(v && v.ownerName);
+  core.vars = { name: state.petName, owner: state.ownerName }; saveState();
+  if (tray) tray.setToolTip(state.petName || pack.name);
+  if (nameWin && !nameWin.isDestroyed()) nameWin.close();
+  const hello = state.petName ? (state.ownerName ? `${state.ownerName}，我叫${state.petName}。` : `我叫${state.petName}。`) : (state.ownerName ? `知道了，${state.ownerName}。` : '');
+  if (hello) send('pet:bubble', { text: hello });
 });
 
 if (!app.requestSingleInstanceLock() && !SMOKE) app.quit();
@@ -281,12 +337,12 @@ else app.whenReady().then(() => {
   if (process.platform === 'darwin' && app.dock) app.dock.hide();
   try {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'renderer', 'tray.png')));
-    tray.setToolTip(pack.name); tray.on('click', () => tray.popUpContextMenu(buildMenu())); tray.on('right-click', () => tray.popUpContextMenu(buildMenu()));
+    tray.setToolTip(state.petName || pack.name); tray.on('click', () => tray.popUpContextMenu(buildMenu())); tray.on('right-click', () => tray.popUpContextMenu(buildMenu()));
   } catch (e) { console.error('托盘图标没建成：', e.message); }
   setInterval(tick, 1000);
   setInterval(saveState, 30000);
   if (!SMOKE) { setTimeout(() => checkUpdate(false), 8000); setInterval(() => checkUpdate(false), 6 * 3600 * 1000); }   // 启动后查一次，之后每 6 小时查一次
-  if (SMOKE) require('./test/smoke-main')({ app, win, getCore: () => core, behavior, screen, size, isDocked: () => !!dockedFrom, menuLabels: () => buildMenu().items.map(i => i.label) });
+  if (SMOKE) require('./test/smoke-main')({ app, win, getCore: () => core, behavior, screen, size, isDocked: () => !!dockedFrom, throwPet: v => { stopTravel(); undock(); core.dragStart(); startFlight(v); }, flying: () => !!flight, flightLimits, openNames, nameWindow: () => nameWin, names: () => ({ petName: state.petName, ownerName: state.ownerName, vars: core.vars }), menuLabels: () => buildMenu().items.map(i => i.label) });
 });
 app.on('window-all-closed', () => { if (!quitting) quit(); });
 app.on('before-quit', saveState);

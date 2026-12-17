@@ -50,9 +50,9 @@ function normalizeBehavior(raw, has = () => true) {
 }
 
 class PetCore {
-  constructor({ pack, behavior = {}, saved = null, emit = () => {}, random = Math.random, now = Date.now } = {}) {
+  constructor({ pack, behavior = {}, saved = null, emit = () => {}, random = Math.random, now = Date.now, vars = {}, hour = () => new Date().getHours() } = {}) {
     if (!pack) throw new TypeError('需要一个宠物包');
-    this.pack = pack; this.b = behavior; this.emit = emit; this.random = random; this.now = now;
+    this.pack = pack; this.b = behavior; this.emit = emit; this.random = random; this.now = now; this.vars = vars; this.hour = hour;
     const st = this.b.stats || {};
     const start = k => (Number.isFinite(saved?.stats?.[k]) ? saved.stats[k] : (st[k]?.start ?? (k === 'intimacy' ? 0 : 70)));
     this.stats = { satiety: start('satiety'), mood: start('mood'), energy: start('energy'), intimacy: start('intimacy') };
@@ -67,8 +67,18 @@ class PetCore {
   // ---------------------------------------------------------------- 基础：播放队列
   pick(list) { return list[Math.floor(this.random() * list.length)]; }
   has(v) { return Array.isArray(v) ? v.length > 0 : !!v; }
+  // 台词里可以写 {name}（它自己的名字）和 {owner}（它怎么叫你）；哪一项没填，用到它的台词就不会被选中
+  line(list) {
+    const v = this.vars || {}, ok = (list || []).filter(t => typeof t === 'string' && t && (v.owner || !t.includes('{owner}')) && (v.name || !t.includes('{name}')));
+    return ok.length ? this.pick(ok).replace(/\{owner\}/g, v.owner || '').replace(/\{name\}/g, v.name || '') : '';
+  }
   say(text) { if (text) this.emit('bubble', { text }); }
-  sayOne(list) { if (this.has(list)) this.say(this.pick(list)); }
+  sayOne(list) { this.say(this.line(list)); }
+  // 按现在几点挑一组台词：[{ hours: [5, 11], bubbles: [...] }, ...]，都不匹配就用 fallback
+  byHour(rules, fallback) {
+    const h = this.hour(), hit = (rules || []).find(r => r && inHours(h, r.hours) && this.line(r.bubbles));
+    return hit ? hit.bubbles : fallback;
+  }
 
   // items: 动画名，或 { clip, dock, travel }。优先级比正在做的事低就不打断。
   run(items, pri, { bubbles = null, done = null } = {}) {
@@ -79,7 +89,7 @@ class PetCore {
     const sw = this.b.bubbleSwat;
     if (this.has(bubbles) && sw && sw.clip && pri <= PRI.system && this.random() > 1 - (sw.chance ?? 0)) {   // 不想营业：说完自己一爪拍掉
       items = [{ clip: sw.clip }, ...items];
-      this.emit('bubble', { text: this.pick(bubbles), pop: true });
+      this.emit('bubble', { text: this.line(bubbles) || this.pick(bubbles), pop: true });
     } else this.sayOne(bubbles);
     this.queue = items; this.pri = pri; this.done = done; this.mode = 'busy';
     this._next();
@@ -116,7 +126,7 @@ class PetCore {
   start() {
     const s = this.b.system?.startup;
     const enter = s?.runIn?.clip ? [{ clip: s.runIn.clip, travel: { enter: s.runIn.from ?? 260, speed: s.runIn.speed ?? 420 } }] : [];
-    if (!(s && this.run(enter.concat(s.clips || []), PRI.system, { bubbles: s.bubbles }))) this._rest();
+    if (!(s && this.run(enter.concat(s.clips || []), PRI.system, { bubbles: this.byHour(s.byHour, s.bubbles) }))) this._rest();
   }
   ended(token) { if (token === this.token && this.current && !this.current.loop) this._next(); }
   arrived() { if (this.travel) { this.travel = null; this._next(); } }
@@ -163,11 +173,12 @@ class PetCore {
     const clip = this.b.drag?.loop || this.pack.drag[0];
     if (clip) this._play(clip, true);
   }
-  dragEnd() {
+  dragEnd({ thrown = false } = {}) {
     if (this.mode !== 'drag') return;
     this.mode = 'busy'; this.pri = 0;
-    const r = this.b.drag?.release;
-    if (!(r && this.run([r], PRI.react))) this._rest();
+    const d = this.b.drag || {}, th = thrown ? d.thrown : null;
+    if (th && this.has(th.clips)) { this.bump('mood', th.mood ?? 0); if (this.run([this.pick(th.clips)], PRI.react, { bubbles: th.bubbles })) return; }
+    if (!(d.release && this.run([d.release], PRI.react))) this._rest();
   }
 
   // ---------------------------------------------------------------- 菜单
@@ -199,10 +210,11 @@ class PetCore {
     const [lo, hi] = this.b.sleep?.turnEvery || [40, 90];
     this.nextTurn = this.now() + (lo + this.random() * (hi - lo)) * 1000;
   }
-  wake() {
+  wake(greet = null) {
     if (!this.sleeping) return;
     this.sleeping = false; this.sleptByIdle = false; this.mode = 'busy'; this.pri = 0;
-    if (!(this.pack.sleep?.end.length && this.run([this.pick(this.pack.sleep.end)], PRI.sleep))) this._rest();
+    const items = (this.pack.sleep?.end.length ? [this.pick(this.pack.sleep.end)] : []).concat(greet?.clips || []);
+    if (!this.run(items, PRI.sleep, { bubbles: greet ? this.byHour(greet.byHour, greet.bubbles) : null })) this._rest();
   }
 
   // ---------------------------------------------------------------- 编程助手状态
@@ -232,7 +244,7 @@ class PetCore {
     const idleSec = ctx.idleSec ?? 0;
     if (idleSec > 120) this.activeSince = t;
     if (this.sleeping) {
-      if (this.sleptByIdle && idleSec < 2) return this.wake();
+      if (this.sleptByIdle && idleSec < 2) return this.wake(this.b.system?.welcomeBack);
       const turn = this.b.sleep?.turn;        // 睡着时隔一阵翻个身或做个梦，然后接着睡
       if (this.has(turn) && this.current?.loop && t >= this.nextTurn) { this._scheduleTurn(); const clip = this.pick(turn); this.run([clip], PRI.sleep, { bubbles: this.b.sleep.turnBubbles?.[clip] }); }
       return;

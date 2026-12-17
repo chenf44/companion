@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('pet', {
   init: () => ipcRenderer.invoke('pet:init'),
   clip: name => ipcRenderer.invoke('pet:clip', name),
-  on: (channel, fn) => { if (['play', 'bubble', 'resize'].includes(channel)) ipcRenderer.on(`pet:${channel}`, (_e, data) => fn(data)); },
+  on: (channel, fn) => { if (['play', 'bubble', 'resize', 'fx', 'config'].includes(channel)) ipcRenderer.on(`pet:${channel}`, (_e, data) => fn(data)); },
   ready: () => ipcRenderer.send('pet:ready'),
   ended: token => ipcRenderer.send('pet:ended', token),
   click: p => ipcRenderer.send('pet:click', p),

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+<title>名字和称呼</title>
+<link rel="stylesheet" href="names.css">
+</head>
+<body>
+<form id="f">
+  <label for="pet">它叫什么</label>
+  <input id="pet" maxlength="12" autocomplete="off">
+  <label for="owner">它怎么叫你</label>
+  <input id="owner" maxlength="12" autocomplete="off" placeholder="比如：主人、老板、你的名字">
+  <p>留空就是不叫。它打招呼、催你休息时会用到。</p>
+  <div class="row"><button type="button" id="cancel">取消</button><button type="submit" id="ok">保存</button></div>
+</form>
+<script src="names.js"></script>
+</body>
+</html>

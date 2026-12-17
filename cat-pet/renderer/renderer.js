@@ -34,6 +34,61 @@
   }
   pet.on('play', play);
 
+  // ---------------------------------------------------------------- 手感：压扁回弹、飞行倾斜
+  const squashEl = document.getElementById('squash'), tiltEl = document.getElementById('tilt');
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fxCount = { click: 0, grab: 0, impact: 0, land: 0, tilt: 0, purr: 0 };
+  function squash(amount = 1, side = 'floor') {      // amount 0..1：压得多狠；side：从哪边被压（落地是上下压，撞墙是左右压）
+    if (calm) return;
+    const a = 0.05 + 0.13 * Math.min(1, amount), wide = `scale(${1 + a}, ${1 - a * 1.15})`, tall = `scale(${1 - a * 0.55}, ${1 + a * 0.6})`;
+    const first = side === 'left' || side === 'right' ? `scale(${1 - a * 1.1}, ${1 + a})` : wide, second = side === 'left' || side === 'right' ? `scale(${1 + a * 0.5}, ${1 - a * 0.45})` : tall;
+    squashEl.animate([{ transform: 'scale(1, 1)' }, { transform: first, offset: 0.22 }, { transform: second, offset: 0.52 }, { transform: 'scale(1.012, 0.988)', offset: 0.78 }, { transform: 'scale(1, 1)' }],
+      { duration: 300 + 160 * Math.min(1, amount), easing: 'cubic-bezier(0.25, 0.9, 0.35, 1)' });
+  }
+
+  // ---------------------------------------------------------------- 声音：全部是程序现场合成的，没有音频文件
+  let soundOn = cfg.sound !== false, actx = null;
+  function audio() {
+    if (!soundOn) return null;
+    try { actx = actx || new AudioContext(); if (actx.state === 'suspended') actx.resume(); return actx; } catch { return null; }
+  }
+  function blip(f0, f1, dur, vol, type = 'sine') {
+    const a = audio(); if (!a) return;
+    const o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+  }
+  function hiss(dur, vol, cutoff, lfoHz = 0) {       // 一段滤过的噪声；lfoHz > 0 时音量按这个频率一颤一颤，就是呼噜声
+    const a = audio(); if (!a) return;
+    const n = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i += 1) d[i] = Math.random() * 2 - 1;
+    const src = a.createBufferSource(), lp = a.createBiquadFilter(), g = a.createGain(), t = a.currentTime;
+    src.buffer = buf; lp.type = 'lowpass'; lp.frequency.value = cutoff;
+    const edge = Math.min(0.25, dur * 0.3);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + edge); g.gain.setValueAtTime(vol, t + dur - edge); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    let out = src.connect(lp).connect(g);
+    if (lfoHz) {
+      const trem = a.createGain(), lfo = a.createOscillator(), depth = a.createGain();
+      trem.gain.value = 0.55; lfo.type = 'sawtooth'; lfo.frequency.value = lfoHz; depth.gain.value = 0.45;
+      lfo.connect(depth).connect(trem.gain); lfo.start(t); lfo.stop(t + dur); out = out.connect(trem);
+    }
+    out.connect(a.destination); src.start(t); src.stop(t + dur);
+  }
+  const sfx = {
+    click() { blip(640, 400, 0.09, 0.14, 'triangle'); },
+    grab() { blip(320, 520, 0.08, 0.08, 'triangle'); },
+    impact(s) { blip(210, 90, 0.12, 0.12 + 0.2 * s); hiss(0.07, 0.08 + 0.1 * s, 1200); },
+    land(s) { blip(150, 62, 0.16, 0.16 + 0.22 * s); hiss(0.09, 0.07 + 0.1 * s, 600); },
+    purr() { hiss(2.2, 0.5, 240, 24); blip(52, 48, 2.2, 0.1); },
+  };
+  function fx(kind, amount = 0.5, side) { fxCount[kind] += 1; if (sfx[kind]) sfx[kind](amount); }
+  pet.on('fx', ({ type, deg = 0, strength = 0.5, side }) => {
+    if (type === 'tilt') { fxCount.tilt += 1; if (!calm) tiltEl.style.transform = deg ? `rotate(${deg}deg)` : ''; return; }
+    if (type === 'impact' || type === 'land') { squash(0.35 + 0.65 * strength, side); fx(type, strength); }
+  });
+  pet.on('config', c => { if (typeof c.sound === 'boolean') soundOn = c.sound; });
+
   // ---------------------------------------------------------------- 气泡
   let bubbleTimer = null;
   pet.on('bubble', ({ text, pop }) => {
@@ -73,7 +128,7 @@
   window.addEventListener('mousemove', e => {
     if (dragging) return;
     if (down) {
-      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) { dragging = true; clearTimeout(headTimer); headTimer = null; pet.drag('start'); }
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) { dragging = true; clearTimeout(headTimer); headTimer = null; fx('grab'); pet.drag('start'); }
       return;
     }
     const on = alphaAt(e.clientX, e.clientY) > 40;
@@ -83,12 +138,13 @@
     const region = regionAt(e.clientX, e.clientY), now = performance.now();
     if (!rub || rub.region !== region || now - rub.last > 400) rub = { region, since: now, dist: 0, x: e.clientX, y: e.clientY, last: now };
     rub.dist += Math.hypot(e.clientX - rub.x, e.clientY - rub.y) / cfg.scale; rub.x = e.clientX; rub.y = e.clientY; rub.last = now;
-    if (region !== 'body' && now - rub.since > 800 && rub.dist > 60) { pet.stroke({ region }); rub = null; }
+    if (region !== 'body' && now - rub.since > 800 && rub.dist > 60) { pet.stroke({ region }); fx('purr'); rub = null; }
   });
   window.addEventListener('mouseleave', () => { if (!down && !dragging) setOver(false); rub = null; });
   window.addEventListener('mousedown', e => {
     if (e.button !== 0 || alphaAt(e.clientX, e.clientY) <= 40) return;
     down = { x: e.clientX, y: e.clientY }; rub = null;
+    squash(0.45); fx('click');      // 按下去那一下立刻有反应：压扁回弹加一声
   });
   window.addEventListener('mouseup', e => {
     if (e.button !== 0) return;
@@ -106,6 +162,6 @@
 
   // 自检用：当前在播什么、画面四角和猫身上的透明度
   window.__probe = () => ({ clip: current && current.clip, loop: current && current.loop, corner: alphaAt(3, 3), body: alphaAt(window.innerWidth / 2, window.innerHeight * 0.6),
-    bubble: bubble.hidden ? '' : bubbleText.textContent, video: [videos[front].videoWidth, videos[front].videoHeight] });
+    bubble: bubble.hidden ? '' : bubbleText.textContent, fx: { ...fxCount }, tilt: tiltEl.style.transform, audio: actx ? actx.state : 'none', video: [videos[front].videoWidth, videos[front].videoHeight] });
   pet.ready();
 })();

@@ -1,5 +1,9 @@
 html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; user-select: none; -webkit-user-select: none; }
 #stage { position: relative; width: 100vw; height: 100vh; }
+/* 手感：#tilt 管飞行时的倾斜（绕身体中心转），#squash 管点击、落地时的压扁回弹（以脚底为支点） */
+#tilt, #squash { position: absolute; inset: 0; }
+#tilt { transform-origin: 50% 58%; transition: transform 0.09s linear; }
+#squash { transform-origin: 50% 86%; }
 video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; opacity: 0; pointer-events: none; }
 video.front { opacity: 1; }
 

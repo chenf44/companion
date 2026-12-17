@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 
-module.exports = async ({ app, win, getCore, behavior, screen, size, isDocked, menuLabels }) => {
+module.exports = async ({ app, win, getCore, behavior, screen, size, isDocked, menuLabels, throwPet, flying, flightLimits, openNames, nameWindow, names }) => {
   const out = path.join(__dirname, '..', 'smoke-output'); fs.mkdirSync(out, { recursive: true });
   const result = { ok: false, checks: {}, shots: [] };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -82,9 +82,29 @@ module.exports = async ({ app, win, getCore, behavior, screen, size, isDocked, m
     // 睡觉
     getCore().goSleep(false); await waitClip(c => c === '睡觉-循环', 15000); await sleep(1500); await shot('7-sleeping');
     await click(...BODY); result.checks.wakeByClick = (await waitClip(c => c === '睡觉-起来')).clip;
+    // 甩出去：应当撞墙反弹、落到屏幕底边停下，画面收到倾斜 / 撞击 / 落地的手感指令，落地后有被甩的反应
+    await waitIdle();
+    const lim = flightLimits(), fx0 = (await probe()).fx;
+    throwPet({ vx: 2400, vy: -1100 });
+    let tiltSeen = '';
+    for (let i = 0; i < 120 && flying(); i += 1) { await sleep(80); const t = (await probe()).tilt; if (t) tiltSeen = t; }
+    const pos = win.getPosition(), fx1 = (await probe()).fx;
+    result.checks.thrown = { stillFlying: flying(), landedOnFloor: Math.abs(pos[1] - lim.maxY) <= 1, insideX: pos[0] >= lim.minX - 1 && pos[0] <= lim.maxX + 1, tiltSeen,
+      tiltAfter: (await probe()).tilt, impacts: fx1.impact - fx0.impact, lands: fx1.land - fx0.land, clicksHeard: fx1.click, audio: (await probe()).audio,
+      reaction: (await waitClip(c => ['点击-吓一跳', '点击-不耐烦', '瘫倒'].includes(c))).clip };
+    await sleep(700); await shot('8-after-throw');
+    // 起名字：打开小窗口，填两个名字，保存；之后它知道自己叫什么、怎么叫你
+    await waitIdle(); openNames(); await sleep(1500);
+    const nw = nameWindow();
+    const shown = await nw.webContents.executeJavaScript('document.getElementById("pet").placeholder');
+    // 保存后窗口会立刻关掉，这条指令等不到回音，所以不等它
+    nw.webContents.executeJavaScript('document.getElementById("pet").value = "阿嘎{}"; document.getElementById("owner").value = "  老板  "; document.getElementById("f").requestSubmit(); 1').catch(() => {});
+    await sleep(900);
+    result.checks.names = { placeholder: shown, saved: names(), windowClosed: !nameWindow(), bubble: (await probe()).bubble, line: getCore().line(['{owner}，我是{name}。']) };
     result.checks.menu = menuLabels().filter(Boolean);
     const c = result.checks;
     result.ok = c.menu.some(l => l.startsWith('检查更新')) && c.transparency.cornerAlpha === 0 && c.transparency.bodyAlpha > 200 && c.clickOnEmptySpace === '待机-呼吸' && c.agent.unknownState === 404
+      && !c.thrown.stillFlying && c.thrown.landedOnFloor && c.thrown.insideX && c.thrown.impacts >= 1 && c.thrown.lands >= 1 && c.thrown.tiltAfter === '' && c.thrown.clicksHeard >= 1 && c.menu.includes('声音') && c.names.saved.petName === '阿嘎' && c.names.saved.ownerName === '老板' && c.names.windowClosed && c.names.line === '老板，我是阿嘎。'
       && c.dock.bottomEdge === c.dock.screenBottom && c.undock.back && !c.undock.docked && Math.abs(c.walk.movedBy - c.walk.expected) <= 4;
   } catch (e) { result.error = String(e && e.stack ? e.stack : e); }
   fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(result, null, 2));
