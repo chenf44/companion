@@ -40,16 +40,25 @@ mkdir -p "$DIR"
 cp -R "$TMP/cat-pet/." "$DIR/"
 rm -rf "$TMP"
 say "2/3 安装运行环境（第一次要一两分钟）……"
-cd "$DIR" && npm install --no-audit --no-fund --loglevel=error
+# --include=dev：Electron 登记在 devDependencies 里，有些电脑设了 NODE_ENV=production 或 omit=dev，不加这个参数 npm 会把它整个跳过
+cd "$DIR" && npm install --include=dev --no-audit --no-fund --loglevel=error
 if [ "$(uname)" = "Darwin" ]; then APP="$DIR/node_modules/electron/dist/Electron.app"; else APP="$DIR/node_modules/electron/dist/electron"; fi
 # npm 12 起默认不再执行依赖包自带的安装脚本，而 Electron 的程序本体正是靠它自己的安装脚本下载的：这里直接运行那个脚本
 if [ ! -e "$APP" ] && [ -f "$DIR/node_modules/electron/install.js" ]; then
   echo "下载 Electron 程序本体（约 100 MB）……"
-  node "$DIR/node_modules/electron/install.js" || true
+  ELOG="$(mktemp)"
+  for n in 1 2 3; do
+    node "$DIR/node_modules/electron/install.js" >"$ELOG" 2>&1 && [ -e "$APP" ] && break
+    [ "$n" = 3 ] || { echo "  没下载下来，再试一次（第 $((n + 1)) 次）……"; sleep 3; }
+  done
 fi
 if [ ! -e "$APP" ]; then
   say "没装完整：缺少 Electron 程序本体。"
-  echo "多半是网络中断，请再执行一次这行命令；还是不行的话，把上面的全部输出发给给你这行命令的人。"
+  echo "多半是网络中断，请再执行一次这行命令；还是不行的话，把上面的全部输出（包括下面这几行）发给给你这行命令的人。"
+  echo "  node $(node -v 2>&1) | npm $(npm -v 2>&1) | $(uname -sm)"
+  echo "  NODE_ENV=${NODE_ENV:-未设置} | npm omit=$(npm config get omit 2>&1) | ignore-scripts=$(npm config get ignore-scripts 2>&1)"
+  if [ -d "$DIR/node_modules/electron" ]; then echo "  electron 包：已安装，程序本体没下载下来"; else echo "  electron 包：npm 没有安装它"; fi
+  if [ -n "${ELOG:-}" ] && [ -s "$ELOG" ]; then echo "  下载时的报错："; { grep -i -m 4 -E 'error|ECONN|ETIMEDOUT|ENOTFOUND|status' "$ELOG" || tail -n 4 "$ELOG"; } | cut -c1-200 | sed 's/^/    /'; fi
   exit 1
 fi
 say "3/3 创建启动图标……"

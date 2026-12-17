@@ -67,7 +67,8 @@ Remove-Item $tmp -Recurse -Force
 Write-Host "`n2/3 安装运行环境（第一次要一两分钟）……"
 Push-Location $Dir
 # 明确用 npm.cmd：不少电脑默认不允许运行 npm.ps1 这类脚本文件
-& npm.cmd install --no-audit --no-fund --loglevel=error
+# --include=dev：Electron 登记在 devDependencies 里，有些电脑设了 NODE_ENV=production 或 omit=dev，不加这个参数 npm 会把它整个跳过
+& npm.cmd install --include=dev --no-audit --no-fund --loglevel=error
 $npmExit = $LASTEXITCODE
 Pop-Location
 if ($npmExit -ne 0) {
@@ -79,7 +80,11 @@ $exe = Join-Path $Dir 'node_modules\electron\dist\electron.exe'
 $electronInstall = Join-Path $Dir 'node_modules\electron\install.js'
 if (-not (Test-Path $exe) -and (Test-Path $electronInstall)) {
   Write-Host "下载 Electron 程序本体（约 100 MB）……"
-  & node $electronInstall
+  foreach ($n in 1, 2, 3) {
+    & node $electronInstall
+    if (Test-Path $exe) { break }
+    if ($n -lt 3) { Write-Host "  没下载下来，再试一次（第 $($n + 1) 次）……"; Start-Sleep -Seconds 3 }
+  }
 }
 if (-not (Test-Path $exe)) {
   Write-Host "`n没装完整：缺少 Electron 程序本体。多半是网络中断，请再执行一次这行命令；还是不行的话，把上面的全部输出发给给你这行命令的人。" -ForegroundColor Yellow
