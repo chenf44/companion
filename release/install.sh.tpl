@@ -41,21 +41,32 @@ cp -R "$TMP/cat-pet/." "$DIR/"
 rm -rf "$TMP"
 say "2/3 安装运行环境（第一次要一两分钟）……"
 cd "$DIR" && npm install --no-audit --no-fund --loglevel=error
+if [ "$(uname)" = "Darwin" ]; then APP="$DIR/node_modules/electron/dist/Electron.app"; else APP="$DIR/node_modules/electron/dist/electron"; fi
+# npm 12 起默认不再执行依赖包自带的安装脚本，而 Electron 的程序本体正是靠它自己的安装脚本下载的：这里直接运行那个脚本
+if [ ! -e "$APP" ] && [ -f "$DIR/node_modules/electron/install.js" ]; then
+  echo "下载 Electron 程序本体（约 100 MB）……"
+  node "$DIR/node_modules/electron/install.js" || true
+fi
+if [ ! -e "$APP" ]; then
+  say "没装完整：缺少 Electron 程序本体。"
+  echo "多半是网络中断，请再执行一次这行命令；还是不行的话，把上面的全部输出发给给你这行命令的人。"
+  exit 1
+fi
 say "3/3 创建启动图标……"
 if [ "$(uname)" = "Darwin" ]; then
   LAUNCH="$HOME/Desktop/猫咪桌宠.command"
   # 用 open 启动：进程交给系统管，不挂在终端窗口上，所以启动后终端可以直接关
-  printf '#!/bin/bash\nopen -n "%s/node_modules/electron/dist/Electron.app" --args "%s"\n' "$DIR" "$DIR" > "$LAUNCH"
+  printf '#!/bin/bash\nopen -n "%s" --args "%s"\n' "$APP" "$DIR" > "$LAUNCH"
   chmod +x "$LAUNCH"
   echo "桌面上多了一个「猫咪桌宠」，以后双击它就能打开。"
 else
   LAUNCH="$DIR/start.sh"
-  printf '#!/bin/bash\nnohup "%s/node_modules/electron/dist/electron" "%s" >/dev/null 2>&1 &\n' "$DIR" "$DIR" > "$LAUNCH"
+  printf '#!/bin/bash\nnohup "%s" "%s" >/dev/null 2>&1 &\n' "$APP" "$DIR" > "$LAUNCH"
   chmod +x "$LAUNCH"
   echo "以后运行 $LAUNCH 就能打开。"
 fi
 if [ -z "$CAT_PET_NO_START" ]; then
-  if [ "$(uname)" = "Darwin" ]; then open -n "$DIR/node_modules/electron/dist/Electron.app" --args "$DIR"; else nohup "$DIR/node_modules/electron/dist/electron" "$DIR" >/dev/null 2>&1 & fi
+  if [ "$(uname)" = "Darwin" ]; then open -n "$APP" --args "$DIR"; else nohup "$APP" "$DIR" >/dev/null 2>&1 & fi
   say "装好了，猫已经出来了。"
 else
   say "装好了。"

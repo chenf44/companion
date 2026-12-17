@@ -74,8 +74,18 @@ if ($npmExit -ne 0) {
   Write-Host "`n安装运行环境没成功（npm 退出码 $npmExit）。检查网络后再执行一次这行命令。" -ForegroundColor Yellow
   return
 }
-Write-Host "`n3/3 创建桌面快捷方式……"
 $exe = Join-Path $Dir 'node_modules\electron\dist\electron.exe'
+# npm 12 起默认不再执行依赖包自带的安装脚本，而 Electron 的程序本体正是靠它自己的安装脚本下载的：这里直接运行那个脚本
+$electronInstall = Join-Path $Dir 'node_modules\electron\install.js'
+if (-not (Test-Path $exe) -and (Test-Path $electronInstall)) {
+  Write-Host "下载 Electron 程序本体（约 100 MB）……"
+  & node $electronInstall
+}
+if (-not (Test-Path $exe)) {
+  Write-Host "`n没装完整：缺少 Electron 程序本体。多半是网络中断，请再执行一次这行命令；还是不行的话，把上面的全部输出发给给你这行命令的人。" -ForegroundColor Yellow
+  return
+}
+Write-Host "`n3/3 创建桌面快捷方式……"
 $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) ($PetName + '.lnk')))
 $lnk.TargetPath = $exe; $lnk.Arguments = '"' + $Dir + '"'; $lnk.WorkingDirectory = $Dir; $lnk.Save()
 Start-Process $exe -ArgumentList ('"' + $Dir + '"') -WorkingDirectory $Dir
